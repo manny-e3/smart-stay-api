@@ -18,9 +18,10 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
     const candidates = [
       ...new Set([
         env.voice.geminiModel || 'gemini-3.8-flash',
+        'gemini-3.5-flash-lite',
+        'gemini-3.5-flash',
         'gemini-3.8-flash-lite',
-        'gemini-3.0-flash',
-        'gemini-2.5-flash-lite',
+        'gemini-3.8-flash',
       ]),
     ];
     let lastError = 'Gemini transcription failed';
@@ -48,7 +49,11 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
         return text;
       }
       lastError = json.error?.message || `Gemini transcription failed (${res.status})`;
-      const transientOrUnsupported = res.status === 429 || res.status === 503 || res.status === 404 || /high demand|overloaded|unavailable/i.test(lastError);
+      const transientOrUnsupported =
+        res.status === 429 ||
+        res.status === 503 ||
+        res.status === 404 ||
+        /high demand|overloaded|unavailable|no longer available|not found/i.test(lastError);
       if (!transientOrUnsupported) {
         if (!env.voice.openaiApiKey) throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
         break;

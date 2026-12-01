@@ -15,29 +15,49 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
   }
 
   if (env.voice.geminiApiKey) {
-    const model = env.voice.geminiModel || 'gemini-3.8-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.voice.geminiApiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
-              { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
-            ],
-          },
-        ],
-      }),
-    });
-    const json = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      throw new AppError(502, json.error?.message || `Gemini transcription failed (${res.status})`, 'TRANSCRIPTION_FAILED');
+    const candidates = [
+      ...new Set([
+        env.voice.geminiModel || 'gemini-3.8-flash',
+        'gemini-3.8-flash-lite',
+        'gemini-3.0-flash',
+        'gemini-2.5-flash-lite',
+      ]),
+    ];
+    let lastError = 'Gemini transcription failed';
+
+    for (const model of candidates) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.voice.geminiApiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              parts: [
+                { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
+                { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
+              ],
+            },
+          ],
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
+        if (!text) throw badRequest('Could not hear any speech in the audio clip. Please try again.');
+        return text;
+      }
+      lastError = json.error?.message || `Gemini transcription failed (${res.status})`;
+      const transientOrUnsupported = res.status === 429 || res.status === 503 || res.status === 404 || /high demand|overloaded|unavailable/i.test(lastError);
+      if (!transientOrUnsupported) {
+        if (!env.voice.openaiApiKey) throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
+        break;
+      }
     }
-    const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
-    if (!text) throw badRequest('Could not hear any speech in the audio clip. Please try again.');
-    return text;
+
+    if (!env.voice.openaiApiKey) {
+      throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
+    }
   }
 
   if (env.voice.openaiApiKey) {

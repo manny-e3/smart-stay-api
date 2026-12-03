@@ -67,6 +67,14 @@ export function toDustbinDto(row) {
     wasteLevelCm,
     fillPercentage,
     status,
+    temperature: hubOnline && state.temperature != null ? Number(state.temperature) : null,
+    humidity: hubOnline && state.humidity != null ? Number(state.humidity) : null,
+    pressure: hubOnline && state.pressure != null ? Number(state.pressure) : null,
+    gasResistance: hubOnline && state.gasResistance != null ? Number(state.gasResistance) : null,
+    airQuality: hubOnline ? (state.airQuality || null) : null,
+    batteryVoltage: hubOnline && state.batteryVoltage != null ? Number(state.batteryVoltage) : null,
+    batteryPercentage: hubOnline && state.batteryPercentage != null ? Number(state.batteryPercentage) : null,
+    batteryHealth: hubOnline ? (state.batteryHealth || null) : null,
     emptiedAt: state.emptiedAt || null,
     lastSeenAt: lastSeenAt ? lastSeenAt.toISOString() : null,
   };
@@ -246,6 +254,11 @@ export async function acceptDustbinTelemetry(payload) {
   const distanceCm = payload.distanceCm != null ? Number(payload.distanceCm) : null;
   const wasteLevelCm = payload.wasteLevelCm != null ? Number(payload.wasteLevelCm) : null;
   const sensorOnline = payload.online !== false && fillPercentage != null;
+  const batteryVoltage = payload.batteryVoltage != null ? Number(payload.batteryVoltage) : null;
+  const batteryPercentage = payload.batteryPercentage != null ? Number(payload.batteryPercentage) : null;
+  const batteryHealth = payload.batteryHealth || (
+    batteryVoltage != null ? (batteryVoltage >= 3.7 ? 'Good' : batteryVoltage >= 3.4 ? 'Fair' : 'Low') : null
+  );
 
   const state = {
     ...prevState,
@@ -253,6 +266,14 @@ export async function acceptDustbinTelemetry(payload) {
     distanceCm: sensorOnline ? distanceCm : null,
     wasteLevelCm: sensorOnline ? wasteLevelCm : null,
     fillPercentage: sensorOnline ? fillPercentage : null,
+    temperature: payload.temperature != null ? Number(payload.temperature) : null,
+    humidity: payload.humidity != null ? Number(payload.humidity) : null,
+    pressure: payload.pressure != null ? Number(payload.pressure) : null,
+    gasResistance: payload.gasResistance != null ? Number(payload.gasResistance) : null,
+    airQuality: payload.airQuality || null,
+    batteryVoltage,
+    batteryPercentage,
+    batteryHealth,
     binHeightCm: Number(payload.binHeightCm ?? prevState.binHeightCm ?? 300),
     fullDistanceCm: Number(payload.fullDistanceCm ?? prevState.fullDistanceCm ?? 30),
     status: sensorOnline
@@ -261,6 +282,20 @@ export async function acceptDustbinTelemetry(payload) {
   };
 
   await Device.updateState(dev.id, { online: true, state, last_seen_at: now });
+
+  if (batteryVoltage != null && batteryVoltage > 0.5 && batteryVoltage < 3.3) {
+    const caps = parseJson(dev.capabilities, {});
+    await raiseAlert({
+      type: 'low_battery',
+      severity: 'warning',
+      source: 'device',
+      title: `Low Battery on Central Dustbin (${caps.location || dev.name})`,
+      message: `${dev.name} (${deviceId}) battery is low (${batteryVoltage.toFixed(2)}V).`,
+      roomId: null,
+      deviceId: dev.id,
+      adapterId: adapter.id,
+    });
+  }
 
   if (sensorOnline && fillPercentage >= 75) {
     const caps = parseJson(dev.capabilities, {});

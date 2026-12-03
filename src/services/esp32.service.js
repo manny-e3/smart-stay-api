@@ -44,7 +44,7 @@ async function ensureRoomDevices(room, adapterId, deviceIp = null, trx = db) {
     { external_id: `meter-pzem-${roomNumber}`, type: 'meter', name: 'AC Power Meter', caps: {} },
     { external_id: `sensor-bme680-${roomNumber}`, type: 'sensor', name: 'Climate & Air Quality Sensor', caps: {} },
     { external_id: `sensor-mq2-${roomNumber}`, type: 'sensor', name: 'Smoke & Gas Sensor', caps: {} },
-    { external_id: `sensor-dustbin-${roomNumber}`, type: 'sensor', name: 'Smart Dustbin Sensor', caps: {} },
+    { external_id: `sensor-battery-${roomNumber}`, type: 'sensor', name: 'Backup Battery Monitor', caps: {} },
   ];
 
   // One query for all of them: telemetry arrives every 5 s and the database may be remote.
@@ -378,14 +378,34 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
 
   // 5. Battery Health Check
   if (battery) {
-    if (battery.lowBattery || (battery.voltage && battery.voltage < 3.3)) {
+    const voltage = battery.voltage != null ? Number(battery.voltage) : null;
+    const batteryOnline = voltage != null && Number.isFinite(voltage) && voltage > 0.5;
+    const percentage = batteryOnline
+      ? Math.round(Math.min(100, Math.max(0, ((voltage - 3.0) / (4.2 - 3.0)) * 100)))
+      : null;
+    const health = batteryOnline
+      ? (voltage >= 3.7 ? 'Good' : voltage >= 3.4 ? 'Fair' : 'Low')
+      : null;
+    const lowBattery = Boolean(batteryOnline && (battery.lowBattery || voltage < 3.3));
+
+    const batDev = byExternal.get(`sensor-battery-${room.number}`) || byExternal.get(`sensor-battery-${roomNumber}`);
+    if (batDev) {
+      const state = batteryOnline
+        ? { voltage, percentage, health, lowBattery }
+        : { voltage: null, percentage: null, health: null, lowBattery: false };
+      await Device.updateState(batDev.id, { online: batteryOnline, state, last_seen_at: now });
+      bus.publish(EVENTS.DEVICE_STATE, { deviceId: batDev.id, roomId: room.id, online: batteryOnline, state });
+    }
+
+    if (lowBattery) {
       await raiseAlert({
         type: 'low_battery',
         severity: 'warning',
         source: 'device',
         title: `Low Controller Backup Battery in Room ${roomNumber}`,
-        message: `ESP32 backup battery voltage is low (${Number(battery.voltage).toFixed(2)}V). Please inspect power supply.`,
+        message: `ESP32 backup battery voltage is low (${voltage.toFixed(2)}V). Please inspect power supply.`,
         roomId: room.id,
+        deviceId: batDev?.id ?? null,
         adapterId: adapter.id,
       });
     }

@@ -44,6 +44,7 @@ async function ensureRoomDevices(room, adapterId, deviceIp = null, trx = db) {
     { external_id: `meter-pzem-${roomNumber}`, type: 'meter', name: 'AC Power Meter', caps: {} },
     { external_id: `sensor-bme680-${roomNumber}`, type: 'sensor', name: 'Climate & Air Quality Sensor', caps: {} },
     { external_id: `sensor-mq2-${roomNumber}`, type: 'sensor', name: 'Smoke & Gas Sensor', caps: {} },
+    { external_id: `sensor-dustbin-${roomNumber}`, type: 'sensor', name: 'Smart Dustbin Sensor', caps: {} },
   ];
 
   // One query for all of them: telemetry arrives every 5 s and the database may be remote.
@@ -254,7 +255,7 @@ async function resolveHubRoom(roomNumber, deviceId) {
   return room;
 }
 
-async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, relays, ip }) {
+async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, relays, dustbin, ip }) {
   const adapter = await getOrCreateEsp32Adapter();
   const devices = await ensureRoomDevices(room, adapter.id, ip);
   const byExternal = new Map(devices.map((d) => [d.external_id, d]));
@@ -387,6 +388,38 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
         roomId: room.id,
         adapterId: adapter.id,
       });
+    }
+  }
+
+  // 6. Smart Dustbin Ultrasonic Level
+  if (dustbin) {
+    const dustbinDev = byExternal.get(`sensor-dustbin-${room.number}`) || byExternal.get(`sensor-dustbin-${roomNumber}`);
+    if (dustbinDev) {
+      const fillPct = dustbin.fillPercentage != null ? Number(dustbin.fillPercentage) : null;
+      const distCm = dustbin.distanceCm != null ? Number(dustbin.distanceCm) : null;
+      const levelCm = dustbin.wasteLevelCm != null ? Number(dustbin.wasteLevelCm) : null;
+      const dustbinOnline = dustbin.online !== false && fillPct != null;
+      const isFull = dustbinOnline && Boolean(dustbin.isFull || fillPct >= 75);
+      const state = dustbinOnline
+        ? { distanceCm: distCm, wasteLevelCm: levelCm, fillPercentage: fillPct, isFull }
+        : { distanceCm: null, wasteLevelCm: null, fillPercentage: null, isFull: false };
+
+      await Device.updateState(dustbinDev.id, { online: dustbinOnline, state, last_seen_at: now });
+      bus.publish(EVENTS.DEVICE_STATE, { deviceId: dustbinDev.id, roomId: room.id, online: dustbinOnline, state });
+
+      if (isFull) {
+        const isCritical = fillPct >= 95 || (distCm != null && distCm <= 30);
+        await raiseAlert({
+          type: 'device_fault',
+          severity: isCritical ? 'critical' : 'warning',
+          source: 'device',
+          title: `Smart Dustbin ${isCritical ? 'Full' : 'Almost Full'} in Room ${room.number || roomNumber}`,
+          message: `Dustbin capacity reached ${fillPct.toFixed(1)}% (${distCm != null ? `${distCm} cm` : '--'} clearance).`,
+          roomId: room.id,
+          deviceId: dustbinDev.id,
+          adapterId: adapter.id,
+        });
+      }
     }
   }
 

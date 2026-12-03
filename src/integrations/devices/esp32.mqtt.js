@@ -52,6 +52,22 @@ export function toTelemetryBody(deviceId, msg) {
   const battery = num(msg.battery_v);
   if (battery !== null) body.battery = { voltage: battery, lowBattery: battery < 3.3 };
 
+  const dustbinFill = num(msg.dustbin?.fillPercentage ?? msg.dustbin_fill_pct);
+  const dustbinDist = num(msg.dustbin?.distanceCm ?? msg.dustbin_distance_cm);
+  const dustbinLevel = num(msg.dustbin?.wasteLevelCm ?? msg.dustbin_level_cm);
+  if (msg.dustbin !== undefined || msg.dustbin_online !== undefined || dustbinFill !== null || dustbinDist !== null) {
+    const dustbinOnline = msg.dustbin ? msg.dustbin.online !== false : Boolean(msg.dustbin_online);
+    body.dustbin = dustbinOnline
+      ? {
+          online: true,
+          distanceCm: dustbinDist,
+          wasteLevelCm: dustbinLevel,
+          fillPercentage: dustbinFill,
+          isFull: Boolean(msg.dustbin?.isFull ?? msg.dustbin_full ?? (dustbinFill !== null && dustbinFill >= 75)),
+        }
+      : { online: false, distanceCm: null, wasteLevelCm: null, fillPercentage: null, isFull: false };
+  }
+
   const relays = {};
   for (const relay of RELAYS) {
     if (msg[relay] !== undefined) relays[relay] = isOn(msg[relay]);

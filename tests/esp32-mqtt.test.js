@@ -80,6 +80,40 @@ describe('MQTT firmware telemetry', () => {
     const meter = await stateOf(`meter-pzem-${room.number}`);
     expect(meter.state).toMatchObject({ voltage: 229.8, energy: 1250 });
   });
+
+  it('maps and applies dustbin telemetry and raises an alert when almost full', async () => {
+    const body = toTelemetryBody(HUB, firmwareMessage({
+      dustbin_online: true,
+      dustbin_distance_cm: 60.0,
+      dustbin_level_cm: 240.0,
+      dustbin_fill_pct: 88.9,
+      dustbin_full: true,
+    }));
+    expect(body.dustbin).toEqual({
+      online: true,
+      distanceCm: 60,
+      wasteLevelCm: 240,
+      fillPercentage: 88.9,
+      isFull: true,
+    });
+
+    await linkHub();
+    await publishTelemetry(firmwareMessage({
+      dustbin_online: true,
+      dustbin_distance_cm: 60.0,
+      dustbin_level_cm: 240.0,
+      dustbin_fill_pct: 88.9,
+      dustbin_full: true,
+    }));
+
+    const dustbinState = await stateOf(`sensor-dustbin-${room.number}`);
+    expect(dustbinState.online).toBe(1);
+    expect(dustbinState.state).toMatchObject({ fillPercentage: 88.9, distanceCm: 60, isFull: true });
+
+    const alert = await db('alerts').where({ room_id: room.id, type: 'device_fault' }).first();
+    expect(alert).toBeTruthy();
+    expect(alert.title).toContain('Smart Dustbin');
+  });
 });
 
 describe('MQTT commands', () => {

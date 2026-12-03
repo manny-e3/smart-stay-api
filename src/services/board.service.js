@@ -74,6 +74,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
     const meter = devs.find((d) => d.type === 'meter' && (d.state?.energy !== undefined || d.state?.power !== undefined)) ||
                   devs.find((d) => d.type === 'meter');
     const mq = devs.find((d) => d.external_id?.includes('mq2') || (d.type === 'sensor' && d.name?.toLowerCase().includes('smoke')));
+    const dustbin = devs.find((d) => d.external_id?.includes('dustbin') || (d.type === 'sensor' && d.name?.toLowerCase().includes('dustbin')));
     const lights = devs.filter((d) => d.type === 'light');
     // Prefer the exact relay devices the ESP32 hub reports on (`light-106`, `ac-106`, ...). Older or
     // manually added duplicates (`thermostat-ac-106`, `light-bedside-106`) would otherwise win and
@@ -87,6 +88,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
     const bmeState = typeof bme?.state === 'string' ? JSON.parse(bme.state) : (bme?.state || {});
     const meterState = typeof meter?.state === 'string' ? JSON.parse(meter.state) : (meter?.state || {});
     const mqState = typeof mq?.state === 'string' ? JSON.parse(mq.state) : (mq?.state || {});
+    const dustbinState = typeof dustbin?.state === 'string' ? JSON.parse(dustbin.state) : (dustbin?.state || {});
     const acState = typeof acDev?.state === 'string' ? JSON.parse(acDev.state) : (acDev?.state || {});
     const tvState = typeof tvDev?.state === 'string' ? JSON.parse(tvDev.state) : (tvDev?.state || {});
     const fridgeState = typeof fridgeDev?.state === 'string' ? JSON.parse(fridgeDev.state) : (fridgeDev?.state || {});
@@ -101,6 +103,10 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
     const current = meterState.current != null ? Number(meterState.current) : null;
     const smokeValue = mqState.smokeValue != null ? Number(mqState.smokeValue) : null;
     const smokeAlert = Boolean(mqState.smokeAlert || (smokeValue && smokeValue > 1800));
+    const dustbinFill = dustbinState.fillPercentage != null ? Number(dustbinState.fillPercentage) : null;
+    const dustbinDistance = dustbinState.distanceCm != null ? Number(dustbinState.distanceCm) : null;
+    const dustbinOnline = Boolean(dustbin?.online && dustbinFill != null);
+    const dustbinFull = Boolean(dustbinOnline && (dustbinState.isFull || dustbinFill >= 75));
 
     let hubDeviceId = null;
     let maxLastSeenMs = 0;
@@ -170,6 +176,9 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
       current: isHubOnline ? current : null,
       smokeValue: isHubOnline ? smokeValue : null,
       smokeAlert: isHubOnline ? smokeAlert : false,
+      dustbinFill: isHubOnline && dustbinOnline ? dustbinFill : null,
+      dustbinDistance: isHubOnline && dustbinOnline ? dustbinDistance : null,
+      dustbinFull: isHubOnline && dustbinOnline ? dustbinFull : false,
       hubDeviceId,
       devices: {
         light: isHubOnline ? anyLightOn : false,

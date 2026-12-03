@@ -109,6 +109,7 @@ export function registerListeners() {
   registered = true;
   bus.on(EVENTS.ROOM_CHANGED, ({ roomId }) => scheduleRoomUpdate(roomId));
   bus.on(EVENTS.BOARD_CHANGED, () => scheduleBoardRefresh());
+  bus.on(EVENTS.DUSTBIN_UPDATED, (dustbin) => emitToPermission('board:read', 'dustbin:updated', dustbin));
   bus.on(EVENTS.REQUEST_CREATED, (request) => emitToPermission('requests:read', 'request:created', request));
   bus.on(EVENTS.REQUEST_UPDATED, (request) => {
     emitToPermission('requests:read', 'request:updated', request);

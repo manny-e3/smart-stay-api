@@ -16,6 +16,8 @@ import rulesRoutes from './rules.routes.js';
 import energyRoutes from './energy.routes.js';
 import integrationsRoutes from './integrations.routes.js';
 import esp32Routes from './esp32.routes.js';
+import dustbinRoutes from './dustbin.routes.js';
+import * as dustbinController from '../controllers/dustbin.controller.js';
 import staysRoutes from './stays.routes.js';
 import guestsRoutes from './guests.routes.js';
 import frontDeskRoutes from './frontDesk.routes.js';
@@ -48,6 +50,7 @@ export function buildRoutes() {
   root.use('/media', mediaRoutes);
   root.use('/integrations/pms', pmsWebhookRouter);
   root.use('/integrations/esp32', esp32Routes);
+  root.post('/integrations/dustbins/telemetry', dustbinController.postTelemetry);
   root.use('/integrations', integrationsRoutes);
 
   const admin = Router();
@@ -64,6 +67,7 @@ export function buildRoutes() {
   admin.use('/stays', staysRoutes);
   admin.use('/guests', guestsRoutes);
   admin.use('/front-desk', frontDeskRoutes);
+  admin.use('/dustbins', dustbinRoutes);
   admin.use('/pms', pmsAdminRouter);
   admin.use('/pos', posRoutes);
   admin.use('/inventory', inventoryRoutes);

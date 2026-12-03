@@ -2,6 +2,7 @@ import mqtt from 'mqtt';
 import { env } from '../../config/env.js';
 import { db } from '../../config/db.js';
 import { acceptTelemetry, normalizeHubId } from '../../services/esp32.service.js';
+import { acceptDustbinTelemetry } from '../../services/dustbin.service.js';
 import { canonicalRelay, onCommand, RELAYS } from './esp32.queue.js';
 
 /**
@@ -111,6 +112,15 @@ export async function handleMessage(topic, payload) {
     return;
   }
 
+  if (topic.startsWith('smartstay/dustbins/')) {
+    try {
+      await acceptDustbinTelemetry({ ...msg, deviceId: msg.deviceId || deviceId });
+    } catch (err) {
+      console.error(`[mqtt] dustbin ${deviceId}: telemetry failed: ${err.message}`);
+    }
+    return;
+  }
+
   try {
     await acceptTelemetry(toTelemetryBody(deviceId, msg));
   } catch (err) {
@@ -152,6 +162,7 @@ export function startMqttBridge() {
   client.on('connect', () => {
     console.log(`[mqtt] Connected to ${env.mqtt.url}`);
     client.subscribe(`${prefix}/+/telemetry`, { qos: 0 });
+    client.subscribe('smartstay/dustbins/+/telemetry', { qos: 0 });
   });
   client.on('message', (topic, payload) => {
     handleMessage(topic, payload);

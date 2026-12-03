@@ -20,6 +20,7 @@ bus.setMaxListeners(50);
 export const EVENTS = {
   ROOM_CHANGED: 'room.changed',
   BOARD_CHANGED: 'board.changed',
+  DUSTBIN_UPDATED: 'dustbin.updated',
   STAY_CHANGED: 'stay.changed',
   DEVICE_STATE: 'device.state',
   REQUEST_CREATED: 'request.created',

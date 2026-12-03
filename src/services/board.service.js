@@ -74,7 +74,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
     const meter = devs.find((d) => d.type === 'meter' && (d.state?.energy !== undefined || d.state?.power !== undefined)) ||
                   devs.find((d) => d.type === 'meter');
     const mq = devs.find((d) => d.external_id?.includes('mq2') || (d.type === 'sensor' && d.name?.toLowerCase().includes('smoke')));
-    const dustbin = devs.find((d) => d.external_id?.includes('dustbin') || (d.type === 'sensor' && d.name?.toLowerCase().includes('dustbin')));
+    const dustbin = devs.find((d) => d.external_id?.includes('sensor-dustbin-'));
     const lights = devs.filter((d) => d.type === 'light');
     // Prefer the exact relay devices the ESP32 hub reports on (`light-106`, `ac-106`, ...). Older or
     // manually added duplicates (`thermostat-ac-106`, `light-bedside-106`) would otherwise win and

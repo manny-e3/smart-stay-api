@@ -105,6 +105,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
     const smokeAlert = Boolean(mqState.smokeAlert || (smokeValue && smokeValue > 1800));
     const dustbinFill = dustbinState.fillPercentage != null ? Number(dustbinState.fillPercentage) : null;
     const dustbinDistance = dustbinState.distanceCm != null ? Number(dustbinState.distanceCm) : null;
+    const dustbinLevel = dustbinState.wasteLevelCm != null ? Number(dustbinState.wasteLevelCm) : null;
     const dustbinOnline = Boolean(dustbin?.online && dustbinFill != null);
     const dustbinFull = Boolean(dustbinOnline && (dustbinState.isFull || dustbinFill >= 75));
 
@@ -178,6 +179,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
       smokeAlert: isHubOnline ? smokeAlert : false,
       dustbinFill: isHubOnline && dustbinOnline ? dustbinFill : null,
       dustbinDistance: isHubOnline && dustbinOnline ? dustbinDistance : null,
+      dustbinLevel: isHubOnline && dustbinOnline ? dustbinLevel : null,
       dustbinFull: isHubOnline && dustbinOnline ? dustbinFull : false,
       hubDeviceId,
       devices: {

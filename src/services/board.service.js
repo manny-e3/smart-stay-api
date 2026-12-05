@@ -95,15 +95,17 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
     const tvState = typeof tvDev?.state === 'string' ? JSON.parse(tvDev.state) : (tvDev?.state || {});
     const fridgeState = typeof fridgeDev?.state === 'string' ? JSON.parse(fridgeDev.state) : (fridgeDev?.state || {});
 
-    const temp = bmeState.temperature != null ? Number(bmeState.temperature) : null;
-    const humidity = bmeState.humidity != null ? Number(bmeState.humidity) : null;
-    const pressure = bmeState.pressure != null ? Number(bmeState.pressure) : null;
-    const iaq = bmeState.airQuality || null;
+    const temp = bmeState.temperature != null ? Math.round(Number(bmeState.temperature)) : null;
+    const humidity = bmeState.humidity != null ? Math.round(Number(bmeState.humidity)) : null;
+    const pressure = bmeState.pressure != null ? Math.round(Number(bmeState.pressure)) : null;
+    const smokeValue = mqState.smokeValue != null ? Number(mqState.smokeValue) : null;
+    const iaq = bmeState.airQuality || (
+      smokeValue != null ? (smokeValue > 1500 ? 'Poor' : smokeValue > 900 ? 'Moderate' : 'Good') : null
+    );
     const energy24h = meterState.energy != null ? Number((meterState.energy / 1000).toFixed(1)) : null;
     const power = meterState.power != null ? Number(meterState.power) : null;
     const voltage = meterState.voltage != null ? Number(meterState.voltage) : null;
     const current = meterState.current != null ? Number(meterState.current) : null;
-    const smokeValue = mqState.smokeValue != null ? Number(mqState.smokeValue) : null;
     const smokeAlert = Boolean(mqState.smokeAlert || (smokeValue && smokeValue > 1800));
     const batteryVoltage = batteryDev?.online && batteryState.voltage != null ? Number(batteryState.voltage) : null;
     const batteryPercentage = batteryDev?.online && batteryState.percentage != null ? Number(batteryState.percentage) : null;

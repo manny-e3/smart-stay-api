@@ -38,10 +38,21 @@ export function toTelemetryBody(deviceId, msg) {
   // The firmware labels pzem.energy() "energy_wh", but the PZEM library returns kWh.
   const energyKwh = num(msg.energy_wh);
 
+  const mqAqi = num(msg.aqi ?? msg.smoke_val);
+  const derivedAq = msg.air_quality ?? msg.airQuality ?? (
+    mqAqi !== null ? (mqAqi > 1500 ? 'Poor' : mqAqi > 900 ? 'Moderate' : 'Good') : null
+  );
   const body = {
     deviceId,
     bme680: bmeOnline
-      ? { online: true, temperature: num(msg.temp), humidity: num(msg.humidity), pressure: num(msg.pressure), gasResistance: null, airQuality: null }
+      ? {
+          online: true,
+          temperature: num(msg.temp) !== null ? Math.round(num(msg.temp)) : null,
+          humidity: num(msg.humidity) !== null ? Math.round(num(msg.humidity)) : null,
+          pressure: num(msg.pressure) !== null ? Math.round(num(msg.pressure)) : null,
+          gasResistance: num(msg.gas_resistance ?? msg.gasResistance),
+          airQuality: derivedAq,
+        }
       : { online: false, temperature: null, humidity: null, pressure: null, gasResistance: null, airQuality: null },
     pzem: pzemOnline
       ? { online: true, voltage, current: num(msg.current_a), power: num(msg.power_w), energy: energyKwh === null ? null : energyKwh * 1000, frequency: null, pf: null }

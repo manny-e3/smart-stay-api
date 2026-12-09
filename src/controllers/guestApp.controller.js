@@ -1,3 +1,4 @@
+import * as guestStoreService from '../services/guestStore.service.js';
 import { badRequest } from '../utils/errors.js';
 import * as guestAppService from '../services/guestApp.service.js';
 import { guestKeys, remoteUnlock } from '../services/keys.service.js';
@@ -114,4 +115,14 @@ export async function updatePreferences(req, res) {
   const saved = await savePreferences(req.guest.guestId, req.valid.body.preferences);
   const applied = req.valid.body.applyNow ? await applyGuestPreferences(req.guest.stayId, { guestId: req.guest.guestId }) : null;
   res.json({ success: true, data: { ...saved, applied } });
+}
+
+/** GET /guest/store-items — items the hotel lets guests request, with how many they can ask for. */
+export async function storeItems(req, res) {
+  res.json({ success: true, data: await guestStoreService.listItems() });
+}
+
+/** POST /guest/item-requests */
+export async function requestItems(req, res) {
+  res.status(201).json({ success: true, data: await guestStoreService.requestItems(req.guest, req.valid.body) });
 }

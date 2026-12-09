@@ -22,6 +22,12 @@ export const PERMISSIONS = {
   // Online payment gateways (keys, on/off) and the payments list
   'payments:manage': ['admin'],
   'payments:read': ['manager', 'admin'],
+  // Room type prices and discounts for app bookings
+  'rates:manage': ['manager', 'admin'],
+  // Store inventory: view stock, record stock movements (issue/refill/wastage), manage the catalog
+  'inventory:read': ROLES,
+  'inventory:stock': ['service', 'maintenance', 'manager', 'admin'],
+  'inventory:manage': ['manager', 'admin'],
 };
 
 export const can = (role, permission) => PERMISSIONS[permission]?.includes(role) ?? false;

@@ -10,6 +10,7 @@ import { can, rolesFor } from '../config/permissions.js';
 import { notifyStaff, pushToGuest } from './notification.service.js';
 import { emitToStaff } from '../realtime/socket.js';
 import { getSettings } from './settings.service.js';
+import { issueToGuest } from './inventory.service.js';
 
 /** Guest service requests: the staff queue, the guest app's requests, and escalation. */
 
@@ -148,6 +149,15 @@ export async function createGuestRequest(input) {
   return announceRequest(id);
 }
 
+/** Deducts the store items attached to a guest request from inventory (once). Runs inside the update's transaction. */
+async function issueRequestItems(trx, requestId, roomId, staffId) {
+  const items = await trx('request_items').where({ request_id: requestId }).whereNull('issued_at');
+  for (const it of items) {
+    await issueToGuest({ itemId: it.item_id, quantity: it.quantity, roomId, requestId, staffId }, trx);
+    await trx('request_items').where({ id: it.id }).update({ issued_at: new Date() });
+  }
+}
+
 /** Clears the room's "cleaning requested" flag when its housekeeping request ends. */
 async function clearCleaningFlag(trx, requestId) {
   const room = await Room.findByCleaningRequest(requestId, trx);
@@ -209,6 +219,8 @@ export async function updateRequest(id, input, actor) {
 
     if (Object.keys(patch).length) await Request.update(id, patch, trx);
     if (patch.status === 'done' || patch.status === 'cancelled') await clearCleaningFlag(trx, id);
+    // Store items the guest asked for leave stock when the request is done (409 if there isn't enough).
+    if (patch.status === 'done') await issueRequestItems(trx, id, current.room_id, actor.id);
     for (const e of events) await Request.addEvent({ requestId: id, staffId: actor.id, actorType: 'staff', ...e }, trx);
     await recordAudit({ actor: { type: 'staff', id: actor.id }, action: 'request.update', entityType: 'request', entityId: id, roomId: current.room_id, details: { ...input }, ip: actor.ip }, trx);
     return { changed: true, current, statusChanged: patch.status, newAssignee: patch.assigned_to };

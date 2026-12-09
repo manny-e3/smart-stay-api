@@ -1,5 +1,7 @@
 import * as bookingService from '../services/booking.service.js';
 import * as paymentService from '../services/payment.service.js';
+import * as guestAccountService from '../services/guestAccount.service.js';
+import { badRequest } from '../utils/errors.js';
 
 /** Base URL this request came in on (honours the optional /api prefix). */
 export const baseUrlOf = (req) => `${req.protocol}://${req.get('host')}${req.originalUrl.startsWith('/api/') ? '/api' : ''}`;
@@ -17,11 +19,27 @@ export async function catalog(req, res) {
  *   paymentMethod pay_at_hotel           → 201 reservation confirmation
  */
 export async function create(req, res) {
-  if (req.valid.body.paymentMethod !== 'pay_at_hotel') {
-    const { data, message } = await paymentService.startBookingPayment(req.valid.body, metaOf(req));
+  // Only onboarded guests (signed in, with an ID on file) can book. Name and email come from the account.
+  const account = await guestAccountService.assertIdOnFile(req.guest.guestId);
+  const input = req.valid.body;
+  const body = {
+    ...input,
+    guest: {
+      id: account.id,
+      firstName: account.first_name,
+      lastName: account.last_name || '',
+      email: account.email,
+      phone: input.guest?.phone || account.phone || undefined,
+      notes: input.guest?.notes,
+    },
+  };
+  if (!body.guest.email) throw badRequest('Add an email address to your account before booking.');
+
+  if (body.paymentMethod !== 'pay_at_hotel') {
+    const { data, message } = await paymentService.startBookingPayment(body, metaOf(req));
     return res.json({ success: true, data, message });
   }
-  const { data, message } = await bookingService.createPayAtHotelBooking(req.valid.body, metaOf(req));
+  const { data, message } = await bookingService.createPayAtHotelBooking(body, metaOf(req));
   res.status(201).json({ success: true, data, message });
 }
 

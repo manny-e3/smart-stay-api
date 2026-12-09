@@ -6,6 +6,9 @@ import { recordAudit } from './audit.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { getSettings } from './settings.service.js';
 import { toStay } from './stays.service.js';
+import { signPath, verifySignedPath } from '../utils/crypto.js';
+import { deletePrivate, privatePath } from '../utils/storage.js';
+import { AppError } from '../utils/errors.js';
 
 /** Guest profiles: search, edit, anonymise (GDPR) and the retention job. */
 
@@ -19,6 +22,9 @@ export const toGuest = (g) => ({
   vip: Boolean(g.vip),
   notes: g.notes,
   externalId: g.external_id,
+  state: g.state ?? null,
+  nationality: g.nationality ?? null,
+  idOnFile: Boolean(g.id_document_key),
   anonymized: Boolean(g.anonymized_at),
   anonymizedAt: g.anonymized_at,
   createdAt: g.created_at,
@@ -35,7 +41,11 @@ export async function getGuest(id) {
   const guest = await Guest.findById(id);
   if (!guest) throw notFound('Guest');
   const stays = await Stay.listForGuest(id);
-  return { ...toGuest(guest), stays: stays.map(toStay) };
+  // The ID photo is private: staff get a signed link that expires after 15 minutes.
+  const identity = guest.id_document_key
+    ? { type: guest.id_document_type, uploadedAt: guest.id_document_uploaded_at, url: signPath(`/media/guest-ids/${id}`, 900) }
+    : null;
+  return { ...toGuest(guest), identity, stays: stays.map(toStay) };
 }
 
 export async function createGuest(input, actor) {
@@ -72,18 +82,21 @@ export async function updateGuest(id, patch, actor) {
  * still add up in reports. Not allowed while the guest has a current or future stay.
  */
 export async function anonymizeGuest(id, actor) {
+  let idKeyToDelete = null;
   await transaction(async (trx) => {
     const guest = await Guest.lockById(id, trx);
     if (!guest) throw notFound('Guest');
     if (guest.anonymized_at) return;
     const active = await Guest.findActiveBooking(id, trx);
     if (active) throw conflict(`Guest has an active booking (${active.reference}); anonymise after it ends`);
-    await Guest.update(id, { first_name: 'Anonymised', last_name: null, email: null, phone: null, notes: null, external_id: null, anonymized_at: new Date() }, trx);
+    if (guest.id_document_key) idKeyToDelete = guest.id_document_key;
+    await Guest.update(id, { first_name: 'Anonymised', last_name: null, email: null, phone: null, notes: null, external_id: null, state: null, nationality: null, id_document_type: null, id_document_key: null, id_document_content_type: null, id_document_uploaded_at: null, anonymized_at: new Date() }, trx);
     await Guest.deleteDevicesForGuest(id, trx);
     await Guest.deletePreferences(id, trx);
     await GuestAccess.revokeSessionsForGuest(id, {}, trx);
     await recordAudit({ actor: auditActor(actor), action: 'guest.anonymize', entityType: 'guest', entityId: id, details: { automatic: actor.type === 'system' }, ip: actor.ip }, trx);
   });
+  if (idKeyToDelete) await deletePrivate(idKeyToDelete).catch(() => {});
   return getGuest(id);
 }
 
@@ -95,4 +108,12 @@ export async function runGuestRetention(now = new Date()) {
   const candidates = await Guest.listForRetention(cutoff);
   for (const { id } of candidates) await anonymizeGuest(id, { type: 'system' });
   return candidates.length;
+}
+
+/** Resolves a signed /media/guest-ids/:id link to the stored ID photo. */
+export async function getSignedIdDocument(id, { exp, sig }) {
+  if (!verifySignedPath(`/media/guest-ids/${id}`, exp, sig)) throw new AppError(403, 'This link has expired', 'LINK_EXPIRED');
+  const guest = await Guest.findById(id);
+  if (!guest?.id_document_key) throw notFound('ID document');
+  return { file: privatePath(guest.id_document_key), contentType: guest.id_document_content_type || 'image/jpeg' };
 }

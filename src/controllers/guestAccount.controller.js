@@ -8,9 +8,20 @@ export async function login(req, res) {
   res.status(201).json({ success: true, data: await guestAuthService.signIn(req.valid.body, meta(req)) });
 }
 
-/** POST /guest/register */
+/** POST /guest/register — multipart/form-data with the "idDocument" photo. */
 export async function register(req, res) {
-  res.status(201).json({ success: true, data: await guestAccountService.register(req.valid.body, meta(req)) });
+  res.status(201).json({ success: true, data: await guestAccountService.register(req.valid.body, req.file, meta(req)) });
+}
+
+/** GET /guest/account */
+export async function account(req, res) {
+  res.json({ success: true, data: await guestAccountService.getAccount(req.guest.guestId) });
+}
+
+/** POST /guest/account/id-document — multipart/form-data with the "idDocument" photo. */
+export async function uploadIdDocument(req, res) {
+  const data = await guestAccountService.uploadIdDocument(req.guest.guestId, req.valid.body, req.file);
+  res.json({ success: true, data, message: 'Your ID has been saved.' });
 }
 
 /** POST /guest/forgot-password. Same answer whether or not the email exists. */

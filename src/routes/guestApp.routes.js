@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { authenticateGuest } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import { limiter, guestCommandLimiter } from '../middleware/rateLimit.js';
-import { photoUpload, audioUpload } from '../middleware/upload.js';
+import { photoUpload, audioUpload, idDocumentUpload } from '../middleware/upload.js';
 import { idParam } from '../validators/common.validator.js';
 import * as v from '../validators/guestApp.validator.js';
 import * as account from '../controllers/guestAccount.controller.js';
@@ -22,12 +22,11 @@ const signInLimit = () => limiter({ limit: 10, minutes: 15 });
 
 router.get('/info', app.info);
 router.post('/login', signInLimit(), validate({ body: v.loginBody }), account.login);
-router.post('/register', signInLimit(), validate({ body: v.registerBody }), account.register);
+router.post('/register', signInLimit(), idDocumentUpload, validate({ body: v.registerBody }), account.register);
 router.post('/forgot-password', signInLimit(), validate({ body: v.forgotPasswordBody }), account.forgotPassword);
 router.post('/reset-password', signInLimit(), validate({ body: v.resetPasswordBody }), account.resetPassword);
 
 router.get('/rooms/catalog', booking.catalog);
-router.post('/bookings', signInLimit(), validate({ body: v.bookingBody }), booking.create);
 
 // Online payments: the app confirms the payment, the browser returns via callback, the provider posts a webhook.
 router.post('/payments/verify', limiter({ limit: 60, minutes: 15 }), validate({ body: v.verifyPaymentBody }), booking.verifyPayment);
@@ -44,6 +43,12 @@ router.get('/history', app.history);
 router.post('/link-booking', validate({ body: v.linkBookingBody }), app.linkBooking);
 router.put('/push-token', validate({ body: v.pushTokenBody }), app.pushToken);
 router.get('/bookings/my', booking.myBookings);
+// Booking needs an onboarded account (ID on file); online payments then continue via /payments/verify.
+router.post('/bookings', limiter({ limit: 10, minutes: 15, byGuest: true }), validate({ body: v.bookingBody }), booking.create);
+
+// Account and onboarding
+router.get('/account', account.account);
+router.post('/account/id-document', limiter({ limit: 10, minutes: 60, byGuest: true }), idDocumentUpload, validate({ body: v.idDocumentBody }), account.uploadIdDocument);
 
 // Digital key
 router.get('/key', app.keys);
@@ -59,6 +64,10 @@ router.get('/requests', app.listRequests);
 router.get('/requests/:id', validate({ params: idParam }), app.getRequest);
 router.post('/requests', limiter({ limit: 20, minutes: 15, byGuest: true }), validate({ body: v.requestBody }), app.createRequest);
 router.post('/requests/:id/cancel', validate({ params: idParam }), app.cancelRequest);
+
+// Store items (inventory the hotel lets guests request)
+router.get('/store-items', app.storeItems);
+router.post('/item-requests', limiter({ limit: 20, minutes: 15, byGuest: true }), validate({ body: v.itemRequestBody }), app.requestItems);
 
 // Feedback (JSON, or multipart/form-data with up to 3 photos)
 router.post('/feedback', limiter({ limit: 5, minutes: 60, byGuest: true }), photoUpload, validate({ body: v.feedbackBody }), app.feedback);

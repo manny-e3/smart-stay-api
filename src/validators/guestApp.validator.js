@@ -19,6 +19,17 @@ export const registerBody = z.object({
   email: z.string().trim().email(),
   phone: z.string().trim().max(40).optional(),
   password: z.string().min(6).max(100),
+  // Onboarding: sent as multipart/form-data together with the "idDocument" photo
+  state: z.string().trim().min(1, 'State is required').max(80),
+  nationality: z.string().trim().min(1, 'Nationality is required').max(80),
+  idType: z.enum(['national_id', 'passport', 'drivers_license', 'voters_card', 'other']).default('national_id'),
+});
+
+/** POST /guest/account/id-document (multipart with "idDocument") */
+export const idDocumentBody = z.object({
+  idType: z.enum(['national_id', 'passport', 'drivers_license', 'voters_card', 'other']).default('national_id'),
+  state: z.string().trim().max(80).optional(),
+  nationality: z.string().trim().max(80).optional(),
 });
 
 export const forgotPasswordBody = z.object({ email: z.string().trim().email() });
@@ -38,13 +49,14 @@ export const bookingBody = z.object({
   departure: z.string().trim().min(10),
   adults: z.number().int().min(1).max(10).default(1),
   children: z.number().int().min(0).max(10).default(0),
-  guest: z.object({
-    firstName: z.string().trim().min(1).max(60),
-    lastName: z.string().trim().min(1).max(60),
-    email: z.string().trim().email(),
-    phone: z.string().trim().max(30).optional(),
-    notes: z.string().trim().max(500).optional(),
-  }),
+  // Name and email come from the signed-in account; only phone and notes can be added here.
+  guest: z
+    .object({
+      phone: z.string().trim().max(30).optional(),
+      notes: z.string().trim().max(500).optional(),
+    })
+    .optional()
+    .default({}),
   specialRequests: z.string().trim().max(500).optional(),
   // 'paystack' / 'flutterwave' open that provider's checkout; 'pay_at_hotel' books without paying now.
   paymentMethod: z.enum(['paystack', 'flutterwave', 'pay_at_hotel']).default('pay_at_hotel'),
@@ -114,3 +126,12 @@ export const preferencesSchema = z
 export const preferencesBody = z.object({ preferences: preferencesSchema, applyNow: z.boolean().optional() });
 
 export const voiceCommandBody = z.object({ speechText: z.string().trim().min(1).max(500) });
+
+/** POST /guest/item-requests — store items from GET /guest/store-items. */
+export const itemRequestBody = z.object({
+  items: z
+    .array(z.object({ itemId: z.number().int().positive(), quantity: z.number().int().min(1).max(50) }))
+    .min(1, 'Choose at least one item')
+    .max(20),
+  note: z.string().trim().max(300).optional(),
+});

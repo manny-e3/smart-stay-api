@@ -12,6 +12,8 @@ import * as stays from '../controllers/stays.controller.js';
 const router = Router();
 
 // Fixed paths come before "/:id" so they aren't read as a room id.
+router.get('/types', authorize('rates:manage'), rooms.listRates);
+router.patch('/types/:id', authorize('rates:manage'), validate({ params: idParam, body: v.updateRateBody }), rooms.updateRate);
 router.get('/board', authorize('board:read'), validate({ query: v.boardQuery }), rooms.board);
 router.get('/availability', authorize('stays:read'), validate({ query: availabilityQuery }), stays.availability);
 router.post('/upload', authorize('mapping:manage'), validate({ body: v.uploadPhotoBody }), rooms.uploadPhoto);

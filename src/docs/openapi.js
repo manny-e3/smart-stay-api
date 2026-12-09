@@ -88,6 +88,7 @@ const roomRef = obj({ id: int(), number: str(), floor: int() });
 const personRef = obj({ id: int(), name: str() });
 
 const schemas = {
+  GuestAccount: obj({ id: int(), firstName: str(), lastName: str(), email: str(), phone: nul(str()), state: nul(str()), nationality: nul(str()), idOnFile: bool(), idDocumentType: nul(str()) }),
   Error: obj(
     {
       success: { const: false },
@@ -1051,9 +1052,70 @@ op('post', '/guest/reset-password', {
 });
 op('post', '/guest/register', {
   tag: 'Guest app',
-  summary: 'Register permanent guest profile',
-  body: obj({ firstName: str(), lastName: str(), email: str(), phone: opt(str()) }),
-  data: obj({ guest: obj({ id: num(), firstName: str(), lastName: str(), email: str() }) }),
+  summary: 'Create a guest account (onboarding)',
+  description:
+    'Send `multipart/form-data` with the fields below and a photo of an ID document in `idDocument` (JPEG, PNG, WebP or HEIC, 8 MB max). The ID is stored privately; a guest needs one on file before booking. 400 `ID_REQUIRED` without a photo, 409 `EMAIL_EXISTS` when the email already has an account.',
+  data: obj({ guest: ref('GuestAccount'), session: obj({ token: str(), expiresAt: dt() }) }),
+  status: 201,
+  errors: [400, 409, 429],
+});
+paths['/guest/register'].post.requestBody = {
+  required: true,
+  content: {
+    'multipart/form-data': {
+      schema: obj(
+        {
+          firstName: str(),
+          lastName: str(),
+          email: str({ format: 'email' }),
+          phone: str(),
+          password: str({ minLength: 6 }),
+          state: str(),
+          nationality: str(),
+          idType: enm(['national_id', 'passport', 'drivers_license', 'voters_card', 'other']),
+          idDocument: str({ format: 'binary' }),
+        },
+        ['firstName', 'lastName', 'email', 'password', 'state', 'nationality', 'idDocument'],
+      ),
+    },
+  },
+};
+op('get', '/guest/account', { tag: 'Guest app', summary: 'My account', auth: 'guest', data: ref('GuestAccount') });
+op('post', '/guest/account/id-document', {
+  tag: 'Guest app',
+  summary: 'Add or replace my ID document',
+  auth: 'guest',
+  description: 'Send `multipart/form-data` with `idDocument` (image) and `idType`; `state` and `nationality` may be updated at the same time. Replaces any previous ID photo.',
+  data: ref('GuestAccount'),
+  errors: [400, 429],
+});
+paths['/guest/account/id-document'].post.requestBody = {
+  required: true,
+  content: {
+    'multipart/form-data': {
+      schema: obj(
+        { idType: enm(['national_id', 'passport', 'drivers_license', 'voters_card', 'other']), state: str(), nationality: str(), idDocument: str({ format: 'binary' }) },
+        ['idDocument'],
+      ),
+    },
+  },
+};
+op('get', '/guest/store-items', {
+  tag: 'Guest app',
+  summary: 'Store items I can request',
+  auth: 'guest',
+  description: 'Active inventory items marked "guests can request" with stock. `maxQty` is the most a guest can ask for at once.',
+  data: arr(obj({ id: int(), name: str(), unit: str(), category: nul(str()), maxQty: int() })),
+});
+op('post', '/guest/item-requests', {
+  tag: 'Guest app',
+  summary: 'Request store items',
+  auth: 'guest',
+  description: 'Creates an amenities request for staff listing the items. Stock is deducted when staff mark the request done (409 then if stock ran out). Needs a checked-in room.',
+  body: obj({ items: arr(obj({ itemId: int(), quantity: int({ minimum: 1 }) }, ['itemId', 'quantity'])), note: str() }, ['items']),
+  data: anyObj('The created guest request'),
+  status: 201,
+  errors: [400, 429],
 });
 
 op('get', '/guest/history', {
@@ -1216,9 +1278,9 @@ op('get', '/guest/rooms/catalog', {
 op('post', '/guest/bookings', {
   tag: 'Guest booking',
   summary: 'Book a room',
-  auth: 'none',
+  auth: 'guest',
   description:
-    'Prices are always computed on the server. `paymentMethod` **paystack** or **flutterwave** does not book yet: it returns 200 `{ paymentRequired: true, authorizationUrl, reference }`; open the URL, then call `POST /guest/payments/verify`. 503 PAYMENTS_UNAVAILABLE when that gateway is switched off in the admin. `paymentMethod` **pay_at_hotel** (default) creates the reservation at once (201, no room, folio left open); 400 when pay at hotel is switched off. 409 when no room is free.',
+    'Needs a signed-in guest account with an ID on file (403 ID_REQUIRED otherwise); name and email come from the account. Prices are computed on the server, including the room type discount. `paymentMethod` **paystack** or **flutterwave** does not book yet: it returns 200 `{ paymentRequired: true, authorizationUrl, reference }`; open the URL, then call `POST /guest/payments/verify`. 503 PAYMENTS_UNAVAILABLE when that gateway is switched off in the admin. `paymentMethod` **pay_at_hotel** (default) creates the reservation at once (201, no room, folio left open); 400 when pay at hotel is switched off. 409 when no room is free.',
   body: obj(
     {
       roomType: str(),
@@ -1353,6 +1415,27 @@ op('get', '/media/feedback-photos/{id}', {
   errors: [403, 404],
 });
 
+op('get', '/media/guest-ids/{id}', {
+  tag: 'Guests',
+  summary: 'Guest ID document (signed link)',
+  auth: 'none',
+  description: 'Use `identity.url` from GET /admin/guests/{id} as-is (it carries `exp` and `sig` and expires after 15 minutes). 403 `LINK_EXPIRED` when the link is no longer valid.',
+  params: [pathId(), q('exp', int(), null, true), q('sig', str(), null, true)],
+  raw: { description: 'Image', content: { 'image/*': { schema: str({ format: 'binary' }) } } },
+  errors: [403, 404],
+});
+const rateObj = obj({ id: int(), name: str(), description: nul(str()), maxOccupancy: nul(int()), basePrice: num(), discountPercent: num(), discountedPrice: num(), currency: str(), roomCount: int() });
+op('get', '/admin/rooms/types', { tag: 'Rooms', summary: 'Room type rates and discounts', perm: 'rates:manage', data: arr(rateObj) });
+op('patch', '/admin/rooms/types/{id}', {
+  tag: 'Rooms',
+  summary: 'Set a room type rate / discount',
+  perm: 'rates:manage',
+  description: 'The nightly rate and discount (0–90 %) used to price guest-app bookings of this room type.',
+  params: [pathId()],
+  body: obj({ basePrice: num({ minimum: 0 }), discountPercent: num({ minimum: 0, maximum: 90 }), description: str() }),
+  data: rateObj,
+  errors: [400, 404],
+});
 // Integrations (server to server)
 op('post', '/integrations/adapters/{id}/events', {
   tag: 'Integrations (server to server)',

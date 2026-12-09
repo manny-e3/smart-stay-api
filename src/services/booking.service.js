@@ -115,15 +115,26 @@ export const LUXURY_SUITES_CATALOG = [
 
 const TAX_RATE = 0.12;
 
+/** Room type discount set in the admin, kept between 0 and 90 %. */
+const clampDiscount = (v) => Math.min(90, Math.max(0, Number(v) || 0));
+const applyDiscount = (rate, pct) => Math.round(rate * (1 - pct / 100) * 100) / 100;
+
 /** The catalog with prices taken from the hotel's room types where they are set. */
 export async function getCatalog() {
   const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(), Room.allRoomTypes(), paymentOptions()]);
   const priceMap = {};
-  for (const rt of roomTypes) if (rt.base_price != null) priceMap[rt.name.toLowerCase()] = Number(rt.base_price);
+  const discountMap = {};
+  for (const rt of roomTypes) {
+    if (rt.base_price != null) priceMap[rt.name.toLowerCase()] = Number(rt.base_price);
+    discountMap[rt.name.toLowerCase()] = clampDiscount(rt.discount_percent);
+  }
 
   const catalog = LUXURY_SUITES_CATALOG.map((item) => {
     const matchedPrice = priceMap[item.roomType.toLowerCase()] ?? priceMap[item.name.toLowerCase()] ?? priceMap[item.code.toLowerCase()];
-    return { ...item, currency: options.currency, basePrice: matchedPrice !== undefined ? matchedPrice : item.basePrice };
+    const basePrice = matchedPrice !== undefined ? matchedPrice : item.basePrice;
+    const discountPercent = discountMap[item.roomType.toLowerCase()] ?? discountMap[item.name.toLowerCase()] ?? discountMap[item.code.toLowerCase()] ?? 0;
+    // basePrice is the normal nightly rate; price is what the guest pays per night after the admin's discount.
+    return { ...item, currency: options.currency, basePrice, discountPercent, price: applyDiscount(basePrice, discountPercent) };
   });
   return {
     catalog,
@@ -162,7 +173,9 @@ export async function quoteBooking(body) {
   const matchedDb = (await Room.allRoomTypes()).find((rt) => rt.name.toLowerCase() === wanted || wanted.includes(rt.name.toLowerCase()) || rt.name.toLowerCase().includes(wanted));
   const matchedSuite = LUXURY_SUITES_CATALOG.find((s) => s.roomType.toLowerCase() === wanted || s.name.toLowerCase().includes(wanted) || s.code === body.roomType) || LUXURY_SUITES_CATALOG[0];
 
-  const ratePerNight = matchedDb?.base_price != null ? Number(matchedDb.base_price) : matchedSuite.basePrice;
+  const originalRate = matchedDb?.base_price != null ? Number(matchedDb.base_price) : matchedSuite.basePrice;
+  const discountPercent = clampDiscount(matchedDb?.discount_percent);
+  const ratePerNight = applyDiscount(originalRate, discountPercent);
   const subtotal = ratePerNight * nights;
   const taxes = Math.round(subtotal * TAX_RATE * 100) / 100;
   const totalAmount = Math.round((subtotal + taxes) * 100) / 100;
@@ -173,6 +186,9 @@ export async function quoteBooking(body) {
     nights,
     roomTypeId: matchedDb?.id ?? null,
     suiteCode: matchedSuite.code,
+    originalRate,
+    discountPercent,
+    discountAmount: Math.round((originalRate - ratePerNight) * nights * 100) / 100,
     ratePerNight,
     subtotal,
     taxes,
@@ -238,6 +254,7 @@ export async function fulfilBooking(body, quote, payment, meta) {
     guest.notes,
     specialRequests ? `Special Requests: ${specialRequests}` : null,
     `Rate: ${money(quote.ratePerNight, quote.currency)}/night (${quote.nights} nights). Total: ${money(quote.totalAmount, quote.currency)} (Taxes: ${money(quote.taxes, quote.currency)}). ` +
+      (quote.discountPercent ? `Discount: ${quote.discountPercent}% off ${money(quote.originalRate, quote.currency)}. ` : '') +
       (payment ? `Paid online via ${payment.providerLabel || payment.provider} (ref ${payment.reference}).` : 'To be paid at the hotel.'),
   ]
     .filter(Boolean)
@@ -251,7 +268,8 @@ export async function fulfilBooking(body, quote, payment, meta) {
 
   const result = await createStay(
     {
-      guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email, phone: guest.phone || null },
+      // Book under the guest's own account so the stay, their ID and app session all line up.
+      guest: guest.id ? { id: guest.id } : { firstName: guest.firstName, lastName: guest.lastName, email: guest.email, phone: guest.phone || null },
       roomType: suite.roomType,
       roomId: assignedRoom?.id || null,
       checkInNow: grantAccess,
@@ -286,6 +304,9 @@ export async function fulfilBooking(body, quote, payment, meta) {
     departure: body.departure,
     nights: quote.nights,
     ratePerNight: quote.ratePerNight,
+    originalRate: quote.originalRate ?? quote.ratePerNight,
+    discountPercent: quote.discountPercent ?? 0,
+    discountAmount: quote.discountAmount ?? 0,
     subtotal: quote.subtotal,
     taxes: quote.taxes,
     totalAmount: quote.totalAmount,

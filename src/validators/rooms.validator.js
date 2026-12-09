@@ -107,3 +107,12 @@ export const updateDeviceBody = z.object({
 
 /** /admin/rooms/:id/devices/:deviceId */
 export const roomDeviceParams = z.object({ id: z.coerce.number().int(), deviceId: z.coerce.number().int() });
+
+/** PATCH /admin/rooms/types/:id — nightly rate and discount used for app bookings. */
+export const updateRateBody = z
+  .object({
+    basePrice: z.number().min(0).max(100_000_000).optional(),
+    discountPercent: z.number().min(0).max(90).optional(),
+    description: z.string().trim().max(500).optional(),
+  })
+  .strict();

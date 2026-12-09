@@ -1,6 +1,7 @@
 import { can } from '../config/permissions.js';
 import * as boardService from '../services/board.service.js';
 import * as roomsService from '../services/rooms.service.js';
+import * as roomRatesService from '../services/roomRates.service.js';
 
 const actor = (req) => ({ id: req.staff.id, ip: req.ip });
 
@@ -55,4 +56,15 @@ export async function updateDevice(req, res) {
 export async function removeDevice(req, res) {
   const { id, deviceId } = req.valid.params;
   res.json({ success: true, data: await roomsService.deleteRoomDevice(id, deviceId, actor(req)) });
+}
+
+/** GET /admin/rooms/types — room type rates and discounts. */
+export async function listRates(req, res) {
+  res.json({ success: true, data: await roomRatesService.listRates() });
+}
+
+/** PATCH /admin/rooms/types/:id */
+export async function updateRate(req, res) {
+  const data = await roomRatesService.updateRate(req.valid.params.id, req.valid.body, { staffId: req.staff.id, ip: req.ip });
+  res.json({ success: true, data, message: 'Rate saved' });
 }

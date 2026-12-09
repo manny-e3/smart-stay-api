@@ -187,6 +187,8 @@ export function findActiveForGuestWithRoom(guestId) {
       });
     })
     .whereIn('s.status', ACTIVE)
+    // A current (checked-in) stay wins over a future reservation, then the most recent.
+    .orderByRaw("s.status = 'checked_in' DESC")
     .orderBy('s.check_in_at', 'desc')
     .first('s.id as stay_id', 's.status', 's.room_id', 'r.number as room_number');
 }

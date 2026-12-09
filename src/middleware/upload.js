@@ -43,3 +43,24 @@ export function audioUpload(req, res, next) {
     next(err);
   });
 }
+
+const idDocumentMulter = multer({ storage: multer.memoryStorage(), limits: { fileSize: 8 * 1024 * 1024, files: 1, fields: 20 } });
+
+/**
+ * Reads one identity document photo from the multipart/form-data "idDocument" field into req.file.
+ * JSON requests pass straight through (the service then asks for the ID).
+ */
+export function idDocumentUpload(req, res, next) {
+  if (!req.is('multipart/form-data')) return next();
+  idDocumentMulter.single('idDocument')(req, res, (err) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      const msg = {
+        LIMIT_FILE_SIZE: 'The ID photo must be 8 MB or smaller',
+        LIMIT_UNEXPECTED_FILE: 'Send the ID photo in the "idDocument" field',
+      }[err.code];
+      return next(badRequest(msg || err.message));
+    }
+    next(err);
+  });
+}

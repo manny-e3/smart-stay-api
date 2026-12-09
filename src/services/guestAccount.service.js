@@ -4,12 +4,23 @@ import * as Guest from '../models/guest.model.js';
 import { AppError } from '../utils/errors.js';
 import { sendEmail } from './notification.service.js';
 import { signIn } from './guestAuth.service.js';
+import { savePrivateImage, deletePrivate } from '../utils/storage.js';
 
 /** Guest app accounts: register with email and password, forgot password, reset password. */
 
 const RESET_MINUTES = 15;
 
-const toAccount = (g) => ({ id: g.id, firstName: g.first_name, lastName: g.last_name, email: g.email, phone: g.phone });
+const toAccount = (g) => ({
+  id: g.id,
+  firstName: g.first_name,
+  lastName: g.last_name,
+  email: g.email,
+  phone: g.phone,
+  state: g.state ?? null,
+  nationality: g.nationality ?? null,
+  idOnFile: Boolean(g.id_document_key),
+  idDocumentType: g.id_document_type ?? null,
+});
 
 function welcomeEmail(guest) {
   return {
@@ -71,17 +82,38 @@ function resetCodeEmail(guest, code) {
  * Creates a guest account, or adds a password to a guest the hotel already knows by email.
  * Signs the guest in when possible. Returns { guest, session? }.
  */
-export async function register({ firstName, lastName, email, phone, password }, meta) {
+export const ID_TYPES = ['national_id', 'passport', 'drivers_license', 'voters_card', 'other'];
+
+/** Stores an identity document image privately. Returns the guest columns to save. */
+async function storeIdDocument(file, idType) {
+  if (!file?.buffer?.length) throw new AppError(400, 'Please upload a photo of your ID card, passport or driver’s licence.', 'ID_REQUIRED');
+  const saved = await savePrivateImage(file.buffer, 'guest-ids', { maxBytes: 8 * 1024 * 1024 });
+  return {
+    id_document_type: idType || 'other',
+    id_document_key: saved.key,
+    id_document_content_type: saved.contentType,
+    id_document_uploaded_at: new Date(),
+  };
+}
+
+/**
+ * Creates a guest app account. Onboarding needs state, nationality and a photo of an ID document
+ * (`file`, from the multipart "idDocument" field); the guest can't book until an ID is on file.
+ */
+export async function register({ firstName, lastName, email, phone, password, state, nationality, idType }, file, meta) {
   const normalizedEmail = email.toLowerCase().trim();
   let guest = await Guest.findByEmail(normalizedEmail);
   if (guest && guest.password_hash) throw new AppError(409, 'An account with this email already exists. Please log in or reset your password.', 'EMAIL_EXISTS');
 
+  const idFields = await storeIdDocument(file, idType);
   const passwordHash = await bcrypt.hash(password, 12);
+  const profile = { state: state.trim(), nationality: nationality.trim(), ...idFields };
   if (guest) {
-    await Guest.update(guest.id, { first_name: firstName.trim(), last_name: lastName.trim(), phone: phone ? phone.trim() : guest.phone, password_hash: passwordHash, updated_at: new Date() });
+    if (guest.id_document_key) await deletePrivate(guest.id_document_key).catch(() => {});
+    await Guest.update(guest.id, { first_name: firstName.trim(), last_name: lastName.trim(), phone: phone ? phone.trim() : guest.phone, password_hash: passwordHash, ...profile, updated_at: new Date() });
     guest = await Guest.findById(guest.id);
   } else {
-    const id = await Guest.create({ first_name: firstName.trim(), last_name: lastName.trim(), email: normalizedEmail, phone: phone ? phone.trim() : null, language: 'en', password_hash: passwordHash });
+    const id = await Guest.create({ first_name: firstName.trim(), last_name: lastName.trim(), email: normalizedEmail, phone: phone ? phone.trim() : null, language: 'en', password_hash: passwordHash, ...profile });
     guest = await Guest.findById(id);
   }
 
@@ -94,6 +126,37 @@ export async function register({ firstName, lastName, email, phone, password }, 
   } catch {
     return { guest: toAccount(guest) };
   }
+}
+
+/** The signed-in guest's account (profile + whether an ID is on file). */
+export async function getAccount(guestId) {
+  const guest = await Guest.findById(guestId);
+  if (!guest) throw new AppError(404, 'Account not found', 'NOT_FOUND');
+  return toAccount(guest);
+}
+
+/** Adds or replaces the guest's ID document (and optionally state / nationality). */
+export async function uploadIdDocument(guestId, { idType, state, nationality }, file) {
+  const guest = await Guest.findById(guestId);
+  if (!guest) throw new AppError(404, 'Account not found', 'NOT_FOUND');
+  const idFields = await storeIdDocument(file, idType);
+  await Guest.update(guestId, {
+    ...idFields,
+    ...(state ? { state: state.trim() } : {}),
+    ...(nationality ? { nationality: nationality.trim() } : {}),
+    updated_at: new Date(),
+  });
+  if (guest.id_document_key) await deletePrivate(guest.id_document_key).catch(() => {});
+  return toAccount(await Guest.findById(guestId));
+}
+
+/** Throws 403 ID_REQUIRED unless the guest has an ID document on file. */
+export async function assertIdOnFile(guestId) {
+  const guest = await Guest.findById(guestId);
+  if (!guest?.id_document_key) {
+    throw new AppError(403, 'Please add a photo of your ID in your profile before booking.', 'ID_REQUIRED');
+  }
+  return guest;
 }
 
 /** Emails a 6-digit reset code if the email belongs to a guest. Says nothing either way. */

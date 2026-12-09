@@ -3,7 +3,9 @@ import * as Stay from '../models/stay.model.js';
 import * as Folio from '../models/folio.model.js';
 import { badRequest, conflict } from '../utils/errors.js';
 import { startSession } from './guestAuth.service.js';
-import { createStay } from './stays.service.js';
+import { createStay, getStay } from './stays.service.js';
+import { getSettings } from './settings.service.js';
+import { paymentOptions } from './paymentGateways.service.js';
 
 /** Guest app booking: the room catalog, public bookings and the signed-in guest's bookings. */
 
@@ -16,7 +18,6 @@ export const LUXURY_SUITES_CATALOG = [
     badge: 'Popular Choice',
     tagline: 'Expansive luxury with skyline views & high-floor serenity',
     basePrice: 380,
-    currency: 'USD',
     sizeM2: 65,
     maxOccupancy: 3,
     bedType: '1 California King Bed',
@@ -45,7 +46,6 @@ export const LUXURY_SUITES_CATALOG = [
     badge: 'Ultimate Luxury',
     tagline: 'Exclusive top-floor sanctuary with private terrace and butler service',
     basePrice: 750,
-    currency: 'USD',
     sizeM2: 120,
     maxOccupancy: 4,
     bedType: '2 King Master Suites',
@@ -73,7 +73,6 @@ export const LUXURY_SUITES_CATALOG = [
     badge: 'Guest Favorite',
     tagline: 'Contemporary seaside sanctuary designed for effortless relaxation',
     basePrice: 240,
-    currency: 'USD',
     sizeM2: 42,
     maxOccupancy: 2,
     bedType: '1 King Bed',
@@ -97,7 +96,6 @@ export const LUXURY_SUITES_CATALOG = [
     badge: 'Great Value',
     tagline: 'Intelligently tailored urban room with modern smart comforts',
     basePrice: 165,
-    currency: 'USD',
     sizeM2: 30,
     maxOccupancy: 2,
     bedType: '1 Queen or King Bed',
@@ -119,15 +117,24 @@ const TAX_RATE = 0.12;
 
 /** The catalog with prices taken from the hotel's room types where they are set. */
 export async function getCatalog() {
-  const [roomsCount, roomTypes] = await Promise.all([Room.countActive(), Room.allRoomTypes()]);
+  const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(), Room.allRoomTypes(), paymentOptions()]);
   const priceMap = {};
   for (const rt of roomTypes) if (rt.base_price != null) priceMap[rt.name.toLowerCase()] = Number(rt.base_price);
 
   const catalog = LUXURY_SUITES_CATALOG.map((item) => {
     const matchedPrice = priceMap[item.roomType.toLowerCase()] ?? priceMap[item.name.toLowerCase()] ?? priceMap[item.code.toLowerCase()];
-    return { ...item, basePrice: matchedPrice !== undefined ? matchedPrice : item.basePrice };
+    return { ...item, currency: options.currency, basePrice: matchedPrice !== undefined ? matchedPrice : item.basePrice };
   });
-  return { catalog, availableRoomsCount: roomsCount || 12, currency: 'USD', taxesPercent: 12, checkInTime: '15:00', checkOutTime: '12:00' };
+  return {
+    catalog,
+    availableRoomsCount: roomsCount || 12,
+    taxesPercent: TAX_RATE * 100,
+    checkInTime: '15:00',
+    checkOutTime: '12:00',
+    currency: options.currency,
+    // Which ways to pay the guest app should offer: online providers switched on in the admin, and pay at hotel.
+    paymentOptions: { providers: options.providers, payAtHotel: options.payAtHotel },
+  };
 }
 
 /** First active room free for [from, to): of the matched type, else any room. */
@@ -138,80 +145,114 @@ async function findFreeRoom(matchedDb, matchedSuite, from, to) {
   return null;
 }
 
-/** Writes a settled folio for a paid booking: the room charge and the card payment. */
-async function settleFolio(stay, { suiteName, nights, ratePerNight, subtotal, taxes, totalAmount, cardLast4 }) {
-  const folioId = await Folio.create({
-    stay_id: stay.id,
-    guest_id: stay.guest.id,
-    folio_number: `FOL-${stay.reference}-${Date.now().toString().slice(-4)}`,
-    status: 'settled',
-    currency: 'USD',
-    balance: 0.0,
-  });
-  await Folio.addCharge({
-    folio_id: folioId,
-    charge_type: 'room_rate',
-    description: `${suiteName} (${nights} night${nights > 1 ? 's' : ''} @ $${ratePerNight}/night)`,
-    amount: subtotal,
-    tax_amount: taxes,
-    reference_id: stay.reference,
-  });
-  await Folio.addPayment({
-    folio_id: folioId,
-    payment_method: 'credit_card',
-    amount: totalAmount,
-    transaction_reference: `TXN-${Date.now()}-${Math.random().toString(36).substring(2, 6).toUpperCase()}`,
-    card_last_four: cardLast4 || '8821',
-    auth_code: `AUTH-${Math.random().toString(36).substring(2, 8).toUpperCase()}`,
-    settled_at: new Date(),
-  });
-}
+const money = (n, currency) => `${currency} ${Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 
 /**
- * Public booking from the guest app. Paid bookings (card or member account) with instant access
- * get a room, are checked in straight away and come back with a guest app session.
- * Returns { data, message }.
+ * Prices a booking request. The quote is computed on the server only (the app's numbers are
+ * never trusted), and it is exactly what gets charged online.
  */
-export async function createBooking(body, meta) {
-  const { roomType, arrival: arrStr, departure: depStr, adults, children, guest, specialRequests, paymentMethod, cardLast4, instantAccess = true } = body;
-
-  const arrivalDate = new Date(arrStr);
-  const departureDate = new Date(depStr);
+export async function quoteBooking(body) {
+  const arrivalDate = new Date(body.arrival);
+  const departureDate = new Date(body.departure);
   if (isNaN(arrivalDate.getTime()) || isNaN(departureDate.getTime())) throw badRequest('Invalid arrival or departure date format');
   if (departureDate <= arrivalDate) throw badRequest('Departure date must be after arrival date');
   const nights = Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / 86_400_000));
 
-  // Price from the hotel's room types, else from the catalog.
-  const wanted = roomType.toLowerCase();
+  const wanted = body.roomType.toLowerCase();
   const matchedDb = (await Room.allRoomTypes()).find((rt) => rt.name.toLowerCase() === wanted || wanted.includes(rt.name.toLowerCase()) || rt.name.toLowerCase().includes(wanted));
-  const matchedSuite = LUXURY_SUITES_CATALOG.find((s) => s.roomType.toLowerCase() === wanted || s.name.toLowerCase().includes(wanted) || s.code === roomType) || LUXURY_SUITES_CATALOG[0];
+  const matchedSuite = LUXURY_SUITES_CATALOG.find((s) => s.roomType.toLowerCase() === wanted || s.name.toLowerCase().includes(wanted) || s.code === body.roomType) || LUXURY_SUITES_CATALOG[0];
 
   const ratePerNight = matchedDb?.base_price != null ? Number(matchedDb.base_price) : matchedSuite.basePrice;
   const subtotal = ratePerNight * nights;
-  const taxes = Math.round(subtotal * TAX_RATE);
-  const totalAmount = subtotal + taxes;
+  const taxes = Math.round(subtotal * TAX_RATE * 100) / 100;
+  const totalAmount = Math.round((subtotal + taxes) * 100) / 100;
+
+  return {
+    arrival: arrivalDate.toISOString(),
+    departure: departureDate.toISOString(),
+    nights,
+    roomTypeId: matchedDb?.id ?? null,
+    suiteCode: matchedSuite.code,
+    ratePerNight,
+    subtotal,
+    taxes,
+    totalAmount,
+    currency: (await getSettings()).booking_currency,
+  };
+}
+
+const suiteFor = (quote) => LUXURY_SUITES_CATALOG.find((s) => s.code === quote.suiteCode) || LUXURY_SUITES_CATALOG[0];
+const roomTypeFor = async (quote) => (quote.roomTypeId ? (await Room.allRoomTypes()).find((rt) => rt.id === quote.roomTypeId) : null);
+
+/** Throws if a booking that wants instant access has no free room. Checked before taking money. */
+export async function assertBookable(body, quote) {
+  if (body.instantAccess === false) return;
+  const room = await findFreeRoom(await roomTypeFor(quote), suiteFor(quote), new Date(quote.arrival), new Date(quote.departure));
+  if (!room) throw conflict('All suites are currently occupied for the selected dates. Please choose alternative dates.');
+}
+
+/** Writes the stay's folio: the room charge and, for an online payment, the settled payment. */
+async function writeFolio(stay, quote, suiteName, payment) {
+  const folioId = await Folio.create({
+    stay_id: stay.id,
+    guest_id: stay.guest.id,
+    folio_number: `FOL-${stay.reference}-${Date.now().toString().slice(-4)}`,
+    status: payment ? 'settled' : 'open',
+    currency: quote.currency,
+    balance: payment ? 0 : quote.totalAmount,
+  });
+  await Folio.addCharge({
+    folio_id: folioId,
+    charge_type: 'room_rate',
+    description: `${suiteName} (${quote.nights} night${quote.nights > 1 ? 's' : ''} @ ${money(quote.ratePerNight, quote.currency)}/night)`,
+    amount: quote.subtotal,
+    tax_amount: quote.taxes,
+    reference_id: stay.reference,
+  });
+  if (payment) {
+    await Folio.addPayment({
+      folio_id: folioId,
+      payment_method: payment.channel === 'card' ? 'credit_card' : 'bank_transfer',
+      amount: quote.totalAmount,
+      transaction_reference: `${payment.provider}:${payment.reference}`,
+      card_last_four: payment.cardLast4 || null,
+      auth_code: null,
+      settled_at: payment.paidAt ? new Date(payment.paidAt) : new Date(),
+    });
+  }
+}
+
+/**
+ * Creates the booking. `payment` is the confirmed online payment ({ reference, channel, cardLast4, paidAt })
+ * or null for pay-at-hotel. Only a paid booking with instant access gets a room and is checked in now.
+ * Returns the confirmation data without a guest session (the caller decides whether to issue one).
+ */
+export async function fulfilBooking(body, quote, payment, meta) {
+  const { adults, children, guest, specialRequests, instantAccess = true } = body;
+  const suite = suiteFor(quote);
+  const arrivalDate = new Date(quote.arrival);
+  const departureDate = new Date(quote.departure);
+  const grantAccess = Boolean(payment) && instantAccess;
 
   const compositeNotes = [
     guest.notes,
     specialRequests ? `Special Requests: ${specialRequests}` : null,
-    `Rate: $${ratePerNight}/night (${nights} nights). Total: $${totalAmount} (Taxes: $${taxes}). Payment: ${paymentMethod} (${cardLast4 ? 'ending in ' + cardLast4 : 'Deposit Settled'}).`,
+    `Rate: ${money(quote.ratePerNight, quote.currency)}/night (${quote.nights} nights). Total: ${money(quote.totalAmount, quote.currency)} (Taxes: ${money(quote.taxes, quote.currency)}). ` +
+      (payment ? `Paid online via ${payment.providerLabel || payment.provider} (ref ${payment.reference}).` : 'To be paid at the hotel.'),
   ]
     .filter(Boolean)
     .join(' | ');
 
-  const isImmediatePayment = paymentMethod === 'credit_card' || paymentMethod === 'member_account';
-  const grantAccess = isImmediatePayment && instantAccess;
-
   let assignedRoom = null;
   if (grantAccess) {
-    assignedRoom = await findFreeRoom(matchedDb, matchedSuite, arrivalDate, departureDate);
-    if (!assignedRoom) throw conflict('All suites are currently occupied for the selected dates. Please choose alternative dates.');
+    assignedRoom = await findFreeRoom(await roomTypeFor(quote), suite, arrivalDate, departureDate);
+    if (!assignedRoom) throw conflict('All suites are currently occupied for the selected dates.');
   }
 
   const result = await createStay(
     {
       guest: { firstName: guest.firstName, lastName: guest.lastName, email: guest.email, phone: guest.phone || null },
-      roomType: matchedSuite.roomType,
+      roomType: suite.roomType,
       roomId: assignedRoom?.id || null,
       checkInNow: grantAccess,
       arrival: arrivalDate,
@@ -224,48 +265,57 @@ export async function createBooking(body, meta) {
   );
 
   const stay = result.stay;
-  let session = null;
-  if (grantAccess && stay) {
-    try {
-      await settleFolio(stay, { suiteName: matchedSuite.name, nights, ratePerNight, subtotal, taxes, totalAmount, cardLast4 });
-    } catch (folioErr) {
-      console.warn('Folio settlement notice:', folioErr.message);
-    }
-    session = await startSession(stay, stay.guest.id, 'booking_code', meta);
+  try {
+    await writeFolio(stay, quote, suite.name, payment);
+  } catch (folioErr) {
+    console.warn('Folio write failed for stay', stay.id, folioErr.message);
   }
 
   return {
-    data: {
-      stayId: stay.id,
-      reference: stay.reference,
-      accessCode: result.accessCode,
-      qrToken: result.qrToken,
-      qrUrl: result.qrUrl,
-      roomNumber: stay.room?.number || assignedRoom?.number || null,
-      floor: stay.room?.floor || assignedRoom?.floor || null,
-      roomId: stay.room?.id || assignedRoom?.id || null,
-      suiteName: matchedSuite.name,
-      roomType: matchedSuite.roomType,
-      arrival: arrStr,
-      departure: depStr,
-      nights,
-      ratePerNight,
-      subtotal,
-      taxes,
-      totalAmount,
-      currency: 'USD',
-      paymentMethod,
-      cardLast4: cardLast4 || '8821',
-      status: stay.status,
-      accessGranted: grantAccess,
-      token: session?.token || null,
-      expiresAt: session?.expiresAt || null,
-      digitalKeyCount: result.keys?.length || (grantAccess ? 1 : 0),
-      guest: { id: stay.guest.id, firstName: guest.firstName, lastName: guest.lastName, email: guest.email, phone: guest.phone },
-    },
-    message: grantAccess
-      ? `Payment successful! Suite ${stay.room?.number || assignedRoom?.number} is ready. Instant mobile access has been activated.`
-      : `Reservation ${stay.reference} confirmed! Your booking has been secured.`,
+    stayId: stay.id,
+    reference: stay.reference,
+    accessCode: result.accessCode,
+    qrToken: result.qrToken,
+    qrUrl: result.qrUrl,
+    roomNumber: stay.room?.number || assignedRoom?.number || null,
+    floor: stay.room?.floor || assignedRoom?.floor || null,
+    roomId: stay.room?.id || assignedRoom?.id || null,
+    suiteName: suite.name,
+    roomType: suite.roomType,
+    arrival: body.arrival,
+    departure: body.departure,
+    nights: quote.nights,
+    ratePerNight: quote.ratePerNight,
+    subtotal: quote.subtotal,
+    taxes: quote.taxes,
+    totalAmount: quote.totalAmount,
+    currency: quote.currency,
+    paymentMethod: payment ? payment.provider : 'pay_at_hotel',
+    paymentStatus: payment ? 'paid' : 'unpaid',
+    paymentReference: payment?.reference || null,
+    cardLast4: payment?.cardLast4 || null,
+    status: stay.status,
+    accessGranted: grantAccess,
+    digitalKeyCount: result.keys?.length || (grantAccess ? 1 : 0),
+    guest: { id: stay.guest.id, firstName: guest.firstName, lastName: guest.lastName, email: guest.email, phone: guest.phone },
+  };
+}
+
+/** Starts the guest-app session for a checked-in booking. */
+export async function sessionForStay(stayId, meta) {
+  const stay = await getStay(stayId);
+  if (!stay || stay.status !== 'checked_in') return null;
+  return startSession({ ...stay, room_id: stay.room?.id ?? null }, stay.guest.id, 'booking_code', meta);
+}
+
+/** Pay-at-hotel booking: a reservation without a room; the folio stays open. Returns { data, message }. */
+export async function createPayAtHotelBooking(body, meta) {
+  if (!(await getSettings()).pay_at_hotel_enabled) throw badRequest('Pay at hotel is not available. Please pay online to book.');
+  const quote = await quoteBooking(body);
+  const data = await fulfilBooking(body, quote, null, meta);
+  return {
+    data: { ...data, token: null, expiresAt: null },
+    message: `Reservation ${data.reference} confirmed. You'll pay ${money(quote.totalAmount, quote.currency)} at the hotel.`,
   };
 }
 

@@ -46,9 +46,16 @@ export const bookingBody = z.object({
     notes: z.string().trim().max(500).optional(),
   }),
   specialRequests: z.string().trim().max(500).optional(),
-  paymentMethod: z.enum(['credit_card', 'pay_at_hotel', 'member_account']).default('credit_card'),
-  cardLast4: z.string().trim().max(4).optional(),
+  // 'paystack' / 'flutterwave' open that provider's checkout; 'pay_at_hotel' books without paying now.
+  paymentMethod: z.enum(['paystack', 'flutterwave', 'pay_at_hotel']).default('pay_at_hotel'),
   instantAccess: z.boolean().optional().default(true),
+  // Where the payment page should send the guest back to (app deep link). Checked on the server.
+  returnUrl: z.string().trim().max(300).optional(),
+});
+
+/** POST /guest/payments/verify */
+export const verifyPaymentBody = z.object({
+  reference: z.string().trim().min(6).max(100),
 });
 
 /* ---- Signed in ---- */

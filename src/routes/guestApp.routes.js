@@ -29,6 +29,11 @@ router.post('/reset-password', signInLimit(), validate({ body: v.resetPasswordBo
 router.get('/rooms/catalog', booking.catalog);
 router.post('/bookings', signInLimit(), validate({ body: v.bookingBody }), booking.create);
 
+// Online payments: the app confirms the payment, the browser returns via callback, the provider posts a webhook.
+router.post('/payments/verify', limiter({ limit: 60, minutes: 15 }), validate({ body: v.verifyPaymentBody }), booking.verifyPayment);
+router.get('/payments/:provider/callback', booking.paymentCallback);
+router.post('/payments/:provider/webhook', booking.paymentWebhook);
+
 /* ---- Signed in (everything below needs a guest token) ---- */
 
 router.use(authenticateGuest);

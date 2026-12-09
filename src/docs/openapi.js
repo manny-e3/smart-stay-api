@@ -1211,14 +1211,14 @@ op('get', '/guest/rooms/catalog', {
   summary: 'Room catalog for booking',
   auth: 'none',
   description: 'Suites with photos and features. `basePrice` comes from the hotel room type of the same name when it has a price.',
-  data: obj({ catalog: arr(anyObj('Suite: id, name, code, roomType, basePrice, images, features...')), availableRoomsCount: int(), currency: str(), taxesPercent: num(), checkInTime: str(), checkOutTime: str() }),
+  data: obj({ catalog: arr(anyObj('Suite: id, name, code, roomType, basePrice, currency, images, features...')), availableRoomsCount: int(), currency: str(), taxesPercent: num(), checkInTime: str(), checkOutTime: str(), paymentOptions: obj({ providers: arr(obj({ id: str(), label: str(), description: str() })), payAtHotel: bool() }) }),
 });
 op('post', '/guest/bookings', {
   tag: 'Guest booking',
   summary: 'Book a room',
   auth: 'none',
   description:
-    'Creates a reservation. With `paymentMethod` credit_card or member_account and `instantAccess` (default true) a free room is assigned, the guest is checked in at once and `token` signs them in to the guest app. The response also has a top-level `message`. 409 when no room is free.',
+    'Prices are always computed on the server. `paymentMethod` **paystack** or **flutterwave** does not book yet: it returns 200 `{ paymentRequired: true, authorizationUrl, reference }`; open the URL, then call `POST /guest/payments/verify`. 503 PAYMENTS_UNAVAILABLE when that gateway is switched off in the admin. `paymentMethod` **pay_at_hotel** (default) creates the reservation at once (201, no room, folio left open); 400 when pay at hotel is switched off. 409 when no room is free.',
   body: obj(
     {
       roomType: str(),
@@ -1228,15 +1228,102 @@ op('post', '/guest/bookings', {
       children: int({ default: 0 }),
       guest: obj({ firstName: str(), lastName: str(), email: str({ format: 'email' }), phone: str(), notes: str() }, ['firstName', 'lastName', 'email']),
       specialRequests: str(),
-      paymentMethod: enm(['credit_card', 'pay_at_hotel', 'member_account'], { default: 'credit_card' }),
-      cardLast4: str(),
+      paymentMethod: enm(['paystack', 'flutterwave', 'pay_at_hotel'], { default: 'pay_at_hotel' }),
       instantAccess: bool({ default: true }),
+      returnUrl: str({ example: 'smartstay://payment' }),
     },
     ['roomType', 'arrival', 'departure', 'guest'],
   ),
-  data: anyObj('stayId, reference, accessCode, qrToken, qrUrl, roomNumber, nights, totals, status, accessGranted, token, expiresAt, guest'),
+  data: anyObj('paystack/flutterwave: paymentRequired, provider, reference, authorizationUrl, accessCode, amount, currency, quote. pay_at_hotel: stayId, reference, accessCode, qrUrl, nights, totals, currency, status, paymentStatus, accessGranted'),
   status: 201,
-  errors: [409],
+  errors: [409, 503],
+});
+const providerPath = { name: 'provider', in: 'path', required: true, schema: enm(['paystack', 'flutterwave']) };
+op('post', '/guest/payments/verify', {
+  tag: 'Guest booking',
+  summary: 'Confirm an online booking payment',
+  auth: 'none',
+  description:
+    'Verifies the transaction with its provider (Paystack or Flutterwave; amount and currency must match) and creates the booking once. `status` is paid, pending, failed or refunded. When paid, `booking` has the confirmation; `booking.token` signs the guest in and is returned only on the first successful call. Safe to call repeatedly.',
+  body: obj({ reference: str() }, ['reference']),
+  data: obj({ status: enm(['paid', 'pending', 'failed', 'refunded']), message: str(), booking: anyObj('Booking confirmation, same shape as a pay_at_hotel booking plus token, expiresAt') }),
+  errors: [404],
+});
+op('get', '/guest/payments/{provider}/callback', {
+  tag: 'Guest booking',
+  summary: 'Payment return page',
+  auth: 'none',
+  params: [providerPath],
+  description: 'The provider sends the browser here after checkout. Returns a small HTML page that redirects back into the app (the `returnUrl` given when booking) with `?reference=` (and `cancelled=1` if the guest cancelled).',
+  raw: { description: 'HTML page', content: { 'text/html': { schema: str() } } },
+});
+op('post', '/guest/payments/{provider}/webhook', {
+  tag: 'Guest booking',
+  summary: 'Payment provider webhook',
+  auth: 'none',
+  params: [providerPath],
+  description:
+    'Server-to-server events. Paystack: `x-paystack-signature` = HMAC-SHA512 of the body with the secret key, event `charge.success`. Flutterwave: `verif-hash` must equal the secret hash saved in the admin, event `charge.completed`. Confirms the payment and creates the booking if the app has not already. 401 on a bad signature.',
+  bodyRequired: false,
+  raw: { description: 'Acknowledged' },
+  errors: [401],
+});
+
+const gatewaysData = obj({
+  currency: str(),
+  payAtHotelEnabled: bool(),
+  publicApiUrlSet: bool(),
+  gateways: arr(
+    obj({
+      provider: enm(['paystack', 'flutterwave']),
+      label: str(),
+      enabled: bool(),
+      ready: bool(),
+      mode: nul(enm(['test', 'live', 'unknown'])),
+      publicKey: str(),
+      secretKeySet: bool(),
+      secretKeyHint: nul(str()),
+      webhookSecretSet: bool(),
+      webhookUrl: str(),
+      callbackUrl: str(),
+    }),
+  ),
+});
+op('get', '/admin/payments/gateways', { tag: 'Payments', summary: 'Payment gateways', perm: 'payments:manage', description: 'Secret keys are never returned, only whether they are set and their last 4 characters.', data: gatewaysData });
+op('put', '/admin/payments/gateways/{provider}', {
+  tag: 'Payments',
+  summary: 'Save a payment gateway',
+  perm: 'payments:manage',
+  params: [providerPath],
+  description: 'Omitted or empty secret fields keep the saved value. Turning a gateway on needs its public and secret keys (and the webhook secret hash for Flutterwave). Secrets are stored encrypted.',
+  body: obj({ enabled: bool(), publicKey: str(), secretKey: str(), webhookSecret: str() }),
+  data: gatewaysData,
+  errors: [400],
+});
+op('post', '/admin/payments/gateways/{provider}/test', {
+  tag: 'Payments',
+  summary: 'Test gateway keys',
+  perm: 'payments:manage',
+  params: [providerPath],
+  description: 'Calls the provider with the typed-in secret key, or the saved one.',
+  body: obj({ secretKey: str() }),
+  bodyRequired: false,
+  data: obj({ ok: bool(), mode: str(), message: str() }),
+  errors: [400, 502],
+});
+op('put', '/admin/payments/settings', {
+  tag: 'Payments',
+  summary: 'Booking currency and pay at hotel',
+  perm: 'payments:manage',
+  body: obj({ currency: enm(['NGN', 'USD', 'GHS', 'KES', 'ZAR', 'EUR', 'GBP', 'XOF', 'UGX', 'TZS', 'RWF']), payAtHotelEnabled: bool() }),
+  data: gatewaysData,
+});
+op('get', '/admin/payments/transactions', {
+  tag: 'Payments',
+  summary: 'Online payments',
+  perm: 'payments:read',
+  params: [q('status', str()), q('provider', str()), q('limit', int({ minimum: 1, maximum: 200 }))],
+  data: arr(obj({ id: int(), provider: str(), reference: str(), status: str(), amount: num(), currency: str(), email: str(), channel: nul(str()), cardLast4: nul(str()), failureReason: nul(str()), paidAt: nul(dt()), createdAt: dt(), stayReference: nul(str()) })),
 });
 op('get', '/guest/bookings/my', {
   tag: 'Guest booking',

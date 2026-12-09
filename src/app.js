@@ -25,7 +25,15 @@ export function createApp() {
   app.disable('x-powered-by');
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(cors({ origin: env.corsOrigins.includes('*') ? true : env.corsOrigins, credentials: true }));
-  app.use(express.json({ limit: '20mb' }));
+  // Keep the raw bytes for payment webhook signature checks (providers sign the exact body they sent).
+  app.use(
+    express.json({
+      limit: '20mb',
+      verify: (req, res, buf) => {
+        if (/\/payments\/[a-z]+\/webhook/.test(req.originalUrl)) req.rawBody = buf;
+      },
+    }),
+  );
   app.use(cookieParser());
   if (!env.isTest) app.use(morgan(env.isProd ? 'combined' : 'dev'));
   if (!env.isTest) {

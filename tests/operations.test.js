@@ -6,6 +6,51 @@
 import { describe, it, expect, beforeEach, afterAll } from 'vitest';
 import { resetDb, as, seedHotel, checkIn, api } from './helpers.js';
 import { db } from '../src/config/db.js';
+import { env } from '../src/config/env.js';
+import crypto from 'node:crypto';
+import { clearGatewayCache } from '../src/services/paymentGateways.service.js';
+
+/**
+ * Stubs Paystack's REST API (only api.paystack.co calls). Payments are switched on through the admin API.
+ * `status` / `amountOverride` control what verify returns; `refunds` collects refunded references.
+ */
+function mockPaystack() {
+  const realFetch = globalThis.fetch;
+  const state = { status: 'success', amountOverride: null, refunds: [], amounts: {}, currencies: {} };
+  globalThis.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    if (!u.startsWith('https://api.paystack.co')) return realFetch(url, opts);
+    const reply = (data) => new Response(JSON.stringify({ status: true, message: 'ok', data }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    if (u.endsWith('/transaction/initialize')) {
+      const body = JSON.parse(opts.body);
+      state.amounts[body.reference] = body.amount;
+      state.currencies[body.reference] = body.currency;
+      return reply({ authorization_url: `https://checkout.paystack.com/${body.reference}`, access_code: 'AC_test', reference: body.reference });
+    }
+    if (u.includes('/transaction/verify/')) {
+      const ref = decodeURIComponent(u.split('/').pop());
+      return reply({
+        status: state.status,
+        reference: ref,
+        amount: state.amountOverride ?? state.amounts[ref],
+        currency: state.currencies[ref],
+        channel: 'card',
+        paid_at: new Date().toISOString(),
+        gateway_response: state.status === 'success' ? 'Approved' : 'Abandoned',
+        authorization: { last4: '4081' },
+      });
+    }
+    if (u.endsWith('/refund')) {
+      state.refunds.push(JSON.parse(opts.body).transaction);
+      return reply({ status: 'pending' });
+    }
+    return new Response(JSON.stringify({ status: false, message: 'not mocked' }), { status: 404 });
+  };
+  state.restore = () => {
+    globalThis.fetch = realFetch;
+  };
+  return state;
+}
 
 let hotel;
 beforeEach(async () => {
@@ -195,17 +240,64 @@ describe('guest accounts, bookings and voice', () => {
   it('shows the catalog and books with or without instant access', async () => {
     const catalog = (await api().get('/guest/rooms/catalog')).body.data;
     expect(catalog.catalog.length).toBeGreaterThan(0);
-    expect(catalog).toMatchObject({ currency: 'USD' });
+    expect(catalog.currency).toBe(env.bookingCurrency);
 
     const guest = { firstName: 'Musa', lastName: 'Bello', email: 'musa@example.com' };
     const later = await api().post('/guest/bookings').send({ roomType: 'Standard', arrival: inHours(48), departure: inHours(96), guest, paymentMethod: 'pay_at_hotel' });
     expect(later.status).toBe(201);
-    expect(later.body.data).toMatchObject({ status: 'reserved', accessGranted: false, token: null });
+    expect(later.body.data).toMatchObject({ status: 'reserved', accessGranted: false, token: null, paymentStatus: 'unpaid' });
 
-    const now = await api().post('/guest/bookings').send({ roomType: 'Standard', arrival: inHours(-1), departure: inHours(24), guest, paymentMethod: 'credit_card' });
-    expect(now.status).toBe(201);
-    expect(now.body.data).toMatchObject({ status: 'checked_in', accessGranted: true });
-    const token = now.body.data.token;
+    // Online payment is refused cleanly while Paystack isn't configured.
+    const savedKey = env.paystack.secretKey;
+    env.paystack.secretKey = '';
+    clearGatewayCache();
+    const off = await api().post('/guest/bookings').send({ roomType: 'Standard', arrival: inHours(-1), departure: inHours(24), guest, paymentMethod: 'paystack' });
+    expect(off.status).toBe(503);
+    env.paystack.secretKey = savedKey;
+
+    // Paystack: checkout first (no stay yet), then verify creates the booking and signs the guest in once.
+    const paystack = mockPaystack();
+    const admin = await as('admin');
+    expect((await admin.put('/admin/payments/gateways/paystack').send({ enabled: true, publicKey: 'pk_test_x', secretKey: 'sk_test_mock' })).status).toBe(200);
+    const countStays = async () => Number((await db('stays').count({ n: '*' }).first()).n);
+    const staysBefore = await countStays();
+    const init = await api().post('/guest/bookings').send({ roomType: 'Standard', arrival: inHours(-1), departure: inHours(24), guest, paymentMethod: 'paystack', returnUrl: 'smartstay://payment' });
+    expect(init.status).toBe(200);
+    expect(init.body.data).toMatchObject({ paymentRequired: true, provider: 'paystack', authorizationUrl: expect.stringContaining('checkout.paystack.com') });
+    const { reference } = init.body.data;
+    expect(await countStays()).toBe(staysBefore); // nothing is booked until the money is confirmed
+    expect((await db('payment_transactions').where({ reference }).first()).status).toBe('pending');
+
+    paystack.status = 'abandoned';
+    expect((await api().post('/guest/payments/verify').send({ reference })).body.data.status).toBe('pending');
+
+    paystack.status = 'success';
+    const now = await api().post('/guest/payments/verify').send({ reference });
+    expect(now.status).toBe(200);
+    expect(now.body.data.status).toBe('paid');
+    expect(now.body.data.booking).toMatchObject({ status: 'checked_in', accessGranted: true, paymentStatus: 'paid', cardLast4: '4081' });
+    const token = now.body.data.booking.token;
+    expect(token).toBeTruthy();
+    const again = await api().post('/guest/payments/verify').send({ reference });
+    expect(again.body.data.booking.token).toBeNull(); // the session is handed out only once
+    expect(again.body.data.booking.stayId).toBe(now.body.data.booking.stayId); // and the booking is not duplicated
+
+    const folio = await db('folios').where({ stay_id: now.body.data.booking.stayId }).first();
+    expect(folio).toMatchObject({ status: 'settled' });
+
+    // Webhooks must be signed with the secret key.
+    expect((await api().post('/guest/payments/paystack/webhook').set('x-paystack-signature', 'bad').send({ event: 'charge.success', data: { reference } })).status).toBe(401);
+    const body = JSON.stringify({ event: 'charge.success', data: { reference } });
+    const sig = crypto.createHmac('sha512', 'sk_test_mock').update(body).digest('hex');
+    expect((await api().post('/guest/payments/paystack/webhook').set('Content-Type', 'application/json').set('x-paystack-signature', sig).send(body)).status).toBe(200);
+
+    // A payment for the wrong amount never creates a booking and is refunded.
+    const init2 = await api().post('/guest/bookings').send({ roomType: 'Standard', arrival: inHours(48), departure: inHours(72), guest, paymentMethod: 'paystack' });
+    paystack.amountOverride = 100;
+    const bad = await api().post('/guest/payments/verify').send({ reference: init2.body.data.reference });
+    expect(bad.body.data.status).toBe('refunded');
+    expect(paystack.refunds).toContain(init2.body.data.reference);
+    paystack.restore();
     const auth = (r) => r.set('Authorization', `Bearer ${token}`);
     expect((await auth(api().get('/guest/bookings/my'))).body.data.length).toBeGreaterThanOrEqual(1);
     expect((await auth(api().get('/guest/history'))).body.data.length).toBeGreaterThanOrEqual(1);

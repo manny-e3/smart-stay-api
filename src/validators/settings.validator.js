@@ -33,6 +33,8 @@ export const settingsSchema = z
     guest_app_login_url: z.string().trim().min(1).max(300),
     guest_commands_per_minute: z.number().int().min(5).max(600),
     apply_guest_preferences_on_check_in: z.boolean(),
+    booking_currency: z.enum(['NGN', 'USD', 'GHS', 'KES', 'ZAR', 'EUR', 'GBP', 'XOF', 'UGX', 'TZS', 'RWF']),
+    pay_at_hotel_enabled: z.boolean(),
   })
   .strict()
   .refine((s) => s.ac_min_temp < s.ac_max_temp, { message: 'ac_min_temp must be lower than ac_max_temp', path: ['ac_min_temp'] })

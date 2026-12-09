@@ -32,6 +32,9 @@ export const DEFAULT_SETTINGS = {
   guest_app_login_url: 'smartstay://login',
   guest_commands_per_minute: 30,
   apply_guest_preferences_on_check_in: true,
+  // Payments (gateway keys live in the payment_gateways table)
+  booking_currency: (process.env.BOOKING_CURRENCY || 'NGN').toUpperCase(),
+  pay_at_hotel_enabled: true,
 };
 
 // Short cache so busy code (board, escalation) doesn't read the table every time,

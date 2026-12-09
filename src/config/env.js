@@ -56,6 +56,19 @@ export const env = {
     subject: process.env.VAPID_SUBJECT || 'mailto:admin@smartstay.local',
   },
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || '',
+  // Public base URL of this API (e.g. https://api.myhotel.com). Used to build payment callback links.
+  publicApiUrl: (process.env.PUBLIC_API_URL || '').replace(/\/+$/, ''),
+  // Currency guest-app room prices are quoted and charged in. Room type prices must be set in it.
+  bookingCurrency: (process.env.BOOKING_CURRENCY || 'NGN').toUpperCase(),
+  // Paystack online payments for guest-app bookings. Leave PAYSTACK_SECRET_KEY empty to turn it off.
+  paystack: {
+    secretKey: process.env.PAYSTACK_SECRET_KEY || '',
+    publicKey: process.env.PAYSTACK_PUBLIC_KEY || '',
+    // Optional override; defaults to <PUBLIC_API_URL>/guest/payments/paystack/callback
+    callbackUrl: process.env.PAYSTACK_CALLBACK_URL || '',
+    // Minutes an unpaid checkout stays valid before it is treated as abandoned.
+    checkoutMinutes: num(process.env.PAYSTACK_CHECKOUT_MINUTES, 30),
+  },
   voice: {
     geminiApiKey: process.env.GEMINI_API_KEY || '',
     openaiApiKey: process.env.OPENAI_API_KEY || '',

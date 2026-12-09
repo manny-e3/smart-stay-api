@@ -29,6 +29,7 @@ import inventoryRoutes from './inventory.routes.js';
 import procurementRoutes from './procurement.routes.js';
 import financeRoutes from './finance.routes.js';
 import aiRoutes from './ai.routes.js';
+import paymentsRoutes from './payments.routes.js';
 
 export function buildRoutes() {
   const root = Router();
@@ -73,6 +74,7 @@ export function buildRoutes() {
   admin.use('/inventory', inventoryRoutes);
   admin.use('/procurement', procurementRoutes);
   admin.use('/finance', financeRoutes);
+  admin.use('/payments', paymentsRoutes);
   admin.use('/ai', aiRoutes);
   root.use('/admin', admin);
 

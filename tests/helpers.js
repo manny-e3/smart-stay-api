@@ -7,6 +7,7 @@ import { outbox } from '../src/services/notification.service.js';
 import { clearSettingsCache, DEFAULT_SETTINGS } from '../src/services/settings.service.js';
 import { MockAdapter } from '../src/integrations/devices/mock.adapter.js';
 import { MockPms } from '../src/integrations/pms/index.js';
+import { clearGatewayCache } from '../src/services/paymentGateways.service.js';
 
 export const app = createApp();
 export const api = () => request(app);
@@ -32,6 +33,7 @@ export async function resetDb() {
     await db.client.releaseConnection(conn);
   }
   clearSettingsCache();
+  clearGatewayCache();
   tokenCache.clear();
   MockAdapter.reset();
   MockPms.reset();

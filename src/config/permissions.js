@@ -19,6 +19,9 @@ export const PERMISSIONS = {
   'stays:write': ['front_desk', 'manager', 'admin'],
   'guests:anonymize': ['admin'],
   'pms:manage': ['admin'],
+  // Online payment gateways (keys, on/off) and the payments list
+  'payments:manage': ['admin'],
+  'payments:read': ['manager', 'admin'],
 };
 
 export const can = (role, permission) => PERMISSIONS[permission]?.includes(role) ?? false;

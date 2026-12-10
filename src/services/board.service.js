@@ -206,7 +206,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
 
 /** The room board: rooms grouped by floor, most urgent first, with counts per status. */
 export async function getBoard({ floor, status, roomType } = {}) {
-  const all = await computeRoomSummaries({ floor, roomType });
+  const [all, settings] = await Promise.all([computeRoomSummaries({ floor, roomType }), getSettings()]);
   const counts = Object.fromEntries(ROOM_STATUSES.map((s) => [s, 0]));
   for (const r of all) counts[r.status]++;
   const rooms = status?.length ? all.filter((r) => status.includes(r.status)) : all;
@@ -220,6 +220,7 @@ export async function getBoard({ floor, status, roomType } = {}) {
   return {
     counts: { ...counts, total: all.length },
     statuses: ROOM_STATUSES,
+    currency: settings.booking_currency,
     floors: [...floors.values()].sort((a, b) => a.number - b.number).map((f) => ({ ...f, rooms: f.rooms.sort(sortRooms) })),
     generatedAt: new Date().toISOString(),
   };
@@ -238,16 +239,18 @@ export async function getRoomDetail(roomId, { includeContact = true } = {}) {
   const summary = await getRoomSummary(roomId);
   if (!summary) throw notFound('Room');
 
-  const [stay, requests, alerts, devices, feedback] = await Promise.all([
+  const [stay, requests, alerts, devices, feedback, settings] = await Promise.all([
     Stay.checkedInWithGuestForRoom(roomId),
     Request.openForRoom(roomId, OPEN_REQUEST_STATUSES),
     Alert.openForRoom(roomId),
     Device.detailForRoom(roomId),
     Feedback.listForRoom(roomId, 5),
+    getSettings(),
   ]);
 
   return {
     ...summary,
+    currency: settings.booking_currency,
     stay: stay
       ? {
           id: stay.id,

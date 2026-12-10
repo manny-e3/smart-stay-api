@@ -14,6 +14,11 @@ router.post('/login', loginLimiter, validate({ body: v.loginBody }), controller.
 router.post('/refresh', loginLimiter, validate({ body: v.refreshBody }), controller.refresh);
 router.post('/logout', controller.logout);
 
+// Forgotten password: email a one-time link, then set a new password with it
+const resetLimiter = limiter({ limit: 5, minutes: 15, message: 'Too many reset requests, try again later' });
+router.post('/forgot-password', resetLimiter, validate({ body: v.forgotPasswordBody }), controller.forgotPassword);
+router.post('/reset-password', resetLimiter, validate({ body: v.resetPasswordBody }), controller.resetPassword);
+
 router.get('/me', authenticate, controller.me);
 router.post('/me/password', authenticate, validate({ body: v.changePasswordBody }), controller.changePassword);
 router.post('/me/otp/setup', authenticate, controller.setupOtp);

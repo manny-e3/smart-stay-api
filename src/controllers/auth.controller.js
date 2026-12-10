@@ -99,3 +99,15 @@ export async function deletePushSubscription(req, res) {
   await authService.deletePushSubscription(req.staff.id, req.valid.body.endpoint);
   res.json({ success: true });
 }
+
+/** POST /staff/forgot-password — always the same answer, whether or not the email has an account. */
+export async function forgotPassword(req, res) {
+  await authService.requestPasswordReset(req.valid.body, { ip: req.ip });
+  res.json({ success: true, message: 'If that email belongs to a staff account, a reset link is on its way.' });
+}
+
+/** POST /staff/reset-password */
+export async function resetPassword(req, res) {
+  await authService.resetPasswordWithToken(req.valid.body, { ip: req.ip });
+  res.json({ success: true, message: 'Your password has been changed. Please sign in.' });
+}

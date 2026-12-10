@@ -603,6 +603,8 @@ op('post', '/staff/refresh', {
   errors: [401],
 });
 op('post', '/staff/logout', { tag: 'Staff auth', summary: 'Sign out', auth: 'none', description: 'Send the access token header if you have it; the session ends either way.', body: opt({ refreshToken: str() }), bodyRequired: false });
+op('post', '/staff/forgot-password', { tag: 'Staff auth', summary: 'Email a password reset link', auth: 'none', description: 'Same answer whether or not the email has an account. Active staff get a one-time link to <ADMIN_APP_URL>/reset-password?token=… that expires in 30 minutes. 429 after 5 requests in 15 minutes.', body: obj({ email: str({ format: 'email' }) }, ['email']), errors: [429] });
+op('post', '/staff/reset-password', { tag: 'Staff auth', summary: 'Set a new password from a reset link', auth: 'none', description: 'New password: 10+ characters with a letter and a number. Signs out every session and clears any lockout. 400 INVALID_RESET_TOKEN when the link is wrong, used or expired.', body: obj({ token: str(), newPassword: str() }, ['token', 'newPassword']), errors: [400, 429] });
 op('get', '/staff/me', { tag: 'Staff auth', summary: 'My profile', data: ref('Staff') });
 op('post', '/staff/me/password', { tag: 'Staff auth', summary: 'Change my password', description: 'New password: 10+ characters with a letter and a number. Other sessions are signed out.', body: obj({ currentPassword: str(), newPassword: str() }) });
 op('post', '/staff/me/otp/setup', { tag: 'Staff auth', summary: 'Start one-time code setup', description: 'Show `otpauthUrl` as a QR code for an authenticator app, then call enable with a code from the app.', data: obj({ secret: str(), otpauthUrl: str() }) });

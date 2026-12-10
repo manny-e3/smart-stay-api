@@ -56,6 +56,8 @@ export const env = {
     subject: process.env.VAPID_SUBJECT || 'mailto:admin@smartstay.local',
   },
   firebaseServiceAccount: process.env.FIREBASE_SERVICE_ACCOUNT || '',
+  // Where the staff dashboard (admin) runs; used for links in emails such as password reset.
+  adminAppUrl: (process.env.ADMIN_APP_URL || 'http://localhost:5173').replace(/\/+$/, ''),
   // Public base URL of this API (e.g. https://api.myhotel.com). Used to build payment callback links.
   publicApiUrl: (process.env.PUBLIC_API_URL || '').replace(/\/+$/, ''),
   // Currency guest-app room prices are quoted and charged in. Room type prices must be set in it.

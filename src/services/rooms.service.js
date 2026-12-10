@@ -9,6 +9,9 @@ import * as Stay from '../models/stay.model.js';
 import { recordAudit } from './audit.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { bus, EVENTS } from '../realtime/eventBus.js';
+import { detectImage } from '../utils/storage.js';
+
+const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
 
 /** Adding, editing and removing rooms and the devices in them (one room at a time). */
 
@@ -24,15 +27,17 @@ const generatedExternalId = (type, name, roomNumber) => `${type}-${name.toLowerC
 /** Saves a base64 data-URL image under /uploads and returns its public URL. */
 export async function uploadRoomPhoto(dataUrl) {
   if (!dataUrl || typeof dataUrl !== 'string') throw badRequest('Invalid data URL');
-  const matches = dataUrl.match(/^data:image\/([a-zA-Z0-9+]+);base64,(.+)$/);
+  const matches = dataUrl.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/s);
   if (!matches) throw badRequest('Image must be a valid base64 data URL (e.g. data:image/jpeg;base64,...)');
-  let ext = matches[1].toLowerCase();
-  if (ext === 'jpeg') ext = 'jpg';
-  if (ext.includes('+')) ext = ext.split('+')[0];
 
-  const buffer = Buffer.from(matches[2], 'base64');
+  const buffer = Buffer.from(matches[1], 'base64');
+  if (buffer.length > MAX_PHOTO_BYTES) throw badRequest('Each photo must be 8 MB or smaller');
+  // /uploads is public, so trust the file's real bytes, never the declared type (an SVG could carry script)
+  const kind = detectImage(buffer);
+  if (!kind || kind.ext === 'heic') throw badRequest('Photos must be JPEG, PNG or WebP images');
+
   if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-  const filename = `room-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
+  const filename = `room-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${kind.ext}`;
   await fs.promises.writeFile(path.join(uploadsDir, filename), buffer);
   return { url: `/uploads/${filename}`, filename, sizeBytes: buffer.length };
 }

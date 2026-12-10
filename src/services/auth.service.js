@@ -8,6 +8,7 @@ import { recordAudit } from './audit.service.js';
 import { AppError, unauthorized, badRequest } from '../utils/errors.js';
 import { sha256 } from '../utils/crypto.js';
 import { generateSecret, verifyCode, otpauthUrl } from '../utils/totp.js';
+import { sendEmail } from './notification.service.js';
 
 /** Staff sign-in, sessions, passwords, one-time codes and browser push subscriptions. */
 
@@ -210,4 +211,52 @@ export function savePushSubscription(staffId, { endpoint, keys }) {
 
 export function deletePushSubscription(staffId, endpoint) {
   return Staff.deletePushSubscription(staffId, sha256(endpoint));
+}
+
+/* ---- Forgotten password (email link) ---------------------------------------------------- */
+
+const RESET_MINUTES = 30;
+
+function resetEmail(staff, link) {
+  const text = `Hello ${staff.name},\n\nSomeone asked to reset the password for your SmartStay staff account.\n\nReset it here (the link works once and expires in ${RESET_MINUTES} minutes):\n${link}\n\nIf this wasn't you, ignore this email — your password stays the same.`;
+  const html = `<div style="font-family:system-ui,-apple-system,Segoe UI,sans-serif;max-width:520px;margin:0 auto;padding:32px 24px;color:#0F172A">
+  <div style="width:44px;height:44px;border-radius:12px;background:#0B1F3A;color:#FED255;font-weight:800;font-size:20px;line-height:44px;text-align:center">S</div>
+  <h1 style="font-size:20px;margin:20px 0 8px">Reset your password</h1>
+  <p style="color:#475569;font-size:15px;line-height:1.5">Hello ${staff.name.replace(/[<>&"]/g, '')}, someone asked to reset the password for your SmartStay staff account.</p>
+  <p style="margin:28px 0"><a href="${link}" style="background:#0B1F3A;color:#ffffff;text-decoration:none;padding:14px 22px;border-radius:10px;font-weight:700;display:inline-block">Choose a new password</a></p>
+  <p style="color:#64748B;font-size:13px;line-height:1.5">The link works once and expires in ${RESET_MINUTES} minutes. If this wasn't you, ignore this email — your password stays the same.</p>
+</div>`;
+  return { to: staff.email, subject: 'Reset your SmartStay password', text, html };
+}
+
+/**
+ * Emails a one-time reset link to an active staff member. Says nothing about whether the email exists,
+ * so it can't be used to discover accounts. Only a hash of the token is stored.
+ */
+export async function requestPasswordReset({ email }, meta) {
+  const staff = await Staff.findByEmail(email);
+  if (!staff || !staff.is_active) return;
+  const token = crypto.randomBytes(32).toString('base64url');
+  await Staff.update(staff.id, { reset_token_hash: sha256(token), reset_expires_at: new Date(Date.now() + RESET_MINUTES * 60_000) });
+  const link = `${env.adminAppUrl}/reset-password?token=${encodeURIComponent(token)}`;
+  sendEmail(resetEmail(staff, link)).catch((err) => console.error('[mail] Staff reset email failed:', err.message));
+  await recordAudit({ actor: { type: 'staff', id: staff.id }, action: 'auth.password_reset_requested', entityType: 'staff', entityId: staff.id, ip: meta.ip });
+}
+
+/** Sets a new password from a reset link. Ends every session and clears any lockout. */
+export async function resetPasswordWithToken({ token, newPassword }, meta) {
+  if (!isStrongPassword(newPassword)) throw badRequest(`New password must be ${PASSWORD_RULES}`);
+  const passwordHash = await hashPassword(newPassword);
+  const invalid = () => new AppError(400, 'This reset link is invalid or has expired. Please request a new one.', 'INVALID_RESET_TOKEN');
+  await transaction(async (trx) => {
+    const staff = await Staff.findByResetTokenHash(sha256(token), trx);
+    if (!staff || !staff.is_active || !staff.reset_expires_at || new Date(staff.reset_expires_at) < new Date()) throw invalid();
+    await Staff.update(
+      staff.id,
+      { password_hash: passwordHash, reset_token_hash: null, reset_expires_at: null, failed_attempts: 0, locked_until: null },
+      trx,
+    );
+    await Staff.revokeAllSessions(staff.id, trx);
+    await recordAudit({ actor: { type: 'staff', id: staff.id }, action: 'auth.password_reset', entityType: 'staff', entityId: staff.id, ip: meta.ip }, trx);
+  });
 }

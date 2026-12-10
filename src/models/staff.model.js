@@ -13,6 +13,12 @@ export function findByEmail(email, trx = db) {
 }
 
 /** Another account already using this email (case-insensitive), ignoring excludeId. */
+/** Staff member holding this password-reset token hash (locked for the update). */
+export function findByResetTokenHash(hash, trx = db) {
+  const q = trx('staff').where({ reset_token_hash: hash });
+  return (trx === db ? q : q.forUpdate()).first();
+}
+
 export function findByEmailExcept(email, excludeId, trx = db) {
   return trx('staff').whereRaw('LOWER(email) = ?', [email.toLowerCase()]).whereNot({ id: excludeId }).first('id');
 }

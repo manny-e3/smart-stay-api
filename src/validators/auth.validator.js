@@ -26,3 +26,12 @@ export const pushSubscriptionBody = z.object({
 
 /** DELETE /staff/me/push-subscriptions */
 export const deletePushSubscriptionBody = z.object({ endpoint: z.string().min(1) });
+
+/** POST /staff/forgot-password */
+export const forgotPasswordBody = z.object({ email: z.string().trim().email() });
+
+/** POST /staff/reset-password — token from the emailed link. */
+export const resetPasswordBody = z.object({
+  token: z.string().trim().min(20).max(200),
+  newPassword: z.string().min(1).max(200),
+});

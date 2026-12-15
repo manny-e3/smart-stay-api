@@ -28,6 +28,10 @@ export const PERMISSIONS = {
   'inventory:read': ROLES,
   'inventory:stock': ['service', 'maintenance', 'manager', 'admin'],
   'inventory:manage': ['manager', 'admin'],
+  // Room service: the kitchen's order queue, and editing the food & drinks menu
+  'roomservice:read': ['service', 'front_desk', 'manager', 'admin'],
+  'roomservice:write': ['service', 'front_desk', 'manager', 'admin'],
+  'menu:manage': ['manager', 'admin'],
 };
 
 export const can = (role, permission) => PERMISSIONS[permission]?.includes(role) ?? false;

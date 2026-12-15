@@ -32,4 +32,5 @@ export const EVENTS = {
   FEEDBACK_LOW_RATING: 'feedback.low_rating',
   ADAPTER_HEALTH_CHANGED: 'adapter.health_changed',
   RULE_RUN: 'rule.run',
+  ROOM_SERVICE_ORDER: 'room_service.order',
 };

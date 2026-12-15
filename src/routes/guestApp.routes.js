@@ -9,6 +9,8 @@ import * as account from '../controllers/guestAccount.controller.js';
 import * as booking from '../controllers/booking.controller.js';
 import * as voice from '../controllers/voice.controller.js';
 import * as app from '../controllers/guestApp.controller.js';
+import * as dining from '../controllers/roomService.controller.js';
+import { guestOrderBody } from '../validators/roomService.validator.js';
 
 /**
  * Guest app API (mobile and web). Mounted at /guest
@@ -68,6 +70,12 @@ router.post('/requests/:id/cancel', validate({ params: idParam }), app.cancelReq
 // Store items (inventory the hotel lets guests request)
 router.get('/store-items', app.storeItems);
 router.post('/item-requests', limiter({ limit: 20, minutes: 15, byGuest: true }), validate({ body: v.itemRequestBody }), app.requestItems);
+
+// Room service: the hotel's food & drinks menu; orders go on the room bill and to the kitchen
+router.get('/dining/menu', dining.guestMenu);
+router.get('/dining/orders', dining.guestOrders);
+router.post('/dining/orders', limiter({ limit: 15, minutes: 15, byGuest: true }), validate({ body: guestOrderBody }), dining.placeOrder);
+router.post('/dining/orders/:id/cancel', validate({ params: idParam }), dining.cancelOrder);
 
 // Feedback (JSON, or multipart/form-data with up to 3 photos)
 router.post('/feedback', limiter({ limit: 5, minutes: 60, byGuest: true }), photoUpload, validate({ body: v.feedbackBody }), app.feedback);

@@ -25,7 +25,7 @@ const parseImages = (images) => (Array.isArray(images) ? images : typeof images 
 const generatedExternalId = (type, name, roomNumber) => `${type}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${roomNumber}`;
 
 /** Saves a base64 data-URL image under /uploads and returns its public URL. */
-export async function uploadRoomPhoto(dataUrl) {
+export async function uploadRoomPhoto(dataUrl, prefix = 'room') {
   if (!dataUrl || typeof dataUrl !== 'string') throw badRequest('Invalid data URL');
   const matches = dataUrl.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/s);
   if (!matches) throw badRequest('Image must be a valid base64 data URL (e.g. data:image/jpeg;base64,...)');
@@ -37,7 +37,7 @@ export async function uploadRoomPhoto(dataUrl) {
   if (!kind || kind.ext === 'heic') throw badRequest('Photos must be JPEG, PNG or WebP images');
 
   if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-  const filename = `room-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${kind.ext}`;
+  const filename = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${kind.ext}`;
   await fs.promises.writeFile(path.join(uploadsDir, filename), buffer);
   return { url: `/uploads/${filename}`, filename, sizeBytes: buffer.length };
 }

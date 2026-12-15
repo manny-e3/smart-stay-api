@@ -26,6 +26,13 @@ function mailer() {
         port: env.mail.port,
         secure: isPort587 ? false : env.mail.secure,
         auth: env.mail.user ? { user: env.mail.user, pass: (env.mail.password || '').replace(/^['"]|['"]$/g, '') } : undefined,
+        // Reuse one signed-in connection instead of a new TLS handshake + login per email
+        pool: true,
+        maxConnections: 2,
+        // nodemailer's defaults (2 min connect, 10 min socket) can hang a caller for minutes
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 20_000,
       })
     : nodemailer.createTransport({ jsonTransport: true });
   return transporter;

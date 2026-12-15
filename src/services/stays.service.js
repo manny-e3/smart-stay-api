@@ -356,7 +356,8 @@ export async function createStay(input, actor) {
   const settings = await getSettings();
   const qrUrl = qrUrlFor(settings.guest_app_login_url, access.qrToken);
   const stay = await getStay(id);
-  if (!env.isTest) await emailGuestReservation(stay, access.accessCode, qrUrl, settings, false);
+  // Sent in the background: the front desk shouldn't wait on the mail server (it logs its own failures)
+  if (!env.isTest) emailGuestReservation(stay, access.accessCode, qrUrl, settings, false).catch(() => {});
   return { stay, accessCode: access.accessCode, qrToken: access.qrToken, qrUrl };
 }
 
@@ -457,7 +458,8 @@ export async function checkIn(id, { roomId } = {}, actor) {
   }
 
   const qrUrl = qrUrlFor(settings.guest_app_login_url, access.qrToken);
-  await emailGuestReservation(stay, access.accessCode, qrUrl, settings, true);
+  // Sent in the background: the front desk shouldn't wait on the mail server (it logs its own failures)
+  emailGuestReservation(stay, access.accessCode, qrUrl, settings, true).catch(() => {});
   publish(id, 'checked_in', [stay.room.id]);
   return { stay, accessCode: access.accessCode, qrToken: access.qrToken, qrUrl, keys, warnings, preferences };
 }

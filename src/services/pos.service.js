@@ -3,6 +3,7 @@ import * as Pos from '../models/pos.model.js';
 import * as Folio from '../models/folio.model.js';
 import * as Stay from '../models/stay.model.js';
 import { badRequest, notFound } from '../utils/errors.js';
+import { getSettings } from './settings.service.js';
 
 /** Point of sale: outlets, menu, orders, payments and charging an order to a guest's room bill. */
 
@@ -99,46 +100,58 @@ export async function payOrder(id, { paymentMethod = 'card', amount, referenceCo
 export async function chargeToRoom(id, { stayId }, staffId) {
   const order = await Pos.findOrder(id);
   if (!order) throw notFound('Order');
+  if (order.payment_status === 'posted_to_room' || order.payment_status === 'paid') throw badRequest('This order has already been paid or charged to a room.');
   const targetStayId = stayId || order.stay_id;
   if (!targetStayId) throw badRequest('No active stay associated with this order to charge.');
   const stay = await Stay.findById(targetStayId);
   if (!stay || stay.status !== 'checked_in') throw badRequest('Guest stay is not currently checked-in.');
 
-  let folio = await Folio.findOpenForStay(stay.id);
-  if (!folio) {
-    const folioId = await Folio.create({ stay_id: stay.id, guest_id: stay.guest_id, folio_number: `FOL-${stay.reference || stay.id}`, status: 'open', currency: 'USD', balance: 0.0 });
-    folio = await Folio.findById(folioId);
-  }
-
-  await transaction(async (trx) => {
-    await Folio.addCharge(
-      {
-        folio_id: folio.id,
-        charge_type: 'pos_fnb',
-        description: `F&B Charge - Order #${order.order_number} (${order.table_or_room || 'Dining'})`,
-        amount: Number(order.subtotal),
-        tax_amount: Number(order.tax_amount),
-        reference_id: String(order.id),
-        posted_by_staff_id: staffId || null,
-        created_at: new Date(),
-      },
-      trx,
-    );
-    await Folio.update(folio.id, { balance: Number(folio.balance) + Number(order.total_amount), updated_at: new Date() }, trx);
-    await Pos.updateOrder(order.id, { stay_id: stay.id, payment_status: 'posted_to_room', status: 'completed', updated_at: new Date() }, trx);
-    await Pos.addPayment(
-      {
-        order_id: order.id,
-        payment_method: 'room_folio',
-        amount: Number(order.total_amount),
-        reference_code: `FOLIO-${folio.folio_number}`,
-        processed_by_staff_id: staffId || null,
-        processed_at: new Date(),
-      },
-      trx,
-    );
-  });
+  const folio = await transaction((trx) => postOrderToFolio(order, stay, staffId, trx));
   return { order, folio };
+}
+
+/** The stay's open folio (bill), opened in the hotel's currency if there isn't one yet. */
+export async function openFolioForStay(stay, trx) {
+  const existing = await Folio.findOpenForStay(stay.id, trx);
+  if (existing) return existing;
+  const { booking_currency: currency } = await getSettings();
+  const folioId = await Folio.create({ stay_id: stay.id, guest_id: stay.guest_id, folio_number: `FOL-${stay.reference || stay.id}`, status: 'open', currency, balance: 0.0 }, trx);
+  return trx('folios').where({ id: folioId }).first();
+}
+
+/**
+ * Adds an order to the stay's folio as an F&B charge and records it as paid by room folio.
+ * `complete` also closes the order (POS terminal); room service orders stay open for the kitchen.
+ */
+export async function postOrderToFolio(order, stay, staffId, trx, { complete = true } = {}) {
+  const folio = await openFolioForStay(stay, trx);
+  await Folio.addCharge(
+    {
+      folio_id: folio.id,
+      charge_type: 'pos_fnb',
+      description: `${order.order_type === 'room_service' ? 'Room service' : 'F&B'} - Order #${order.order_number} (${order.table_or_room || 'Dining'})`,
+      amount: Number(order.subtotal),
+      tax_amount: Number(order.tax_amount),
+      reference_id: String(order.id),
+      posted_by_staff_id: staffId || null,
+      created_at: new Date(),
+    },
+    trx,
+  );
+  await Folio.increaseBalance(folio.id, Number(order.total_amount), trx);
+  await Pos.updateOrder(order.id, { stay_id: stay.id, payment_status: 'posted_to_room', ...(complete ? { status: 'completed' } : {}), updated_at: new Date() }, trx);
+  await Pos.addPayment(
+    {
+      order_id: order.id,
+      payment_method: 'room_folio',
+      amount: Number(order.total_amount),
+      reference_code: `FOLIO-${folio.folio_number}`,
+      processed_by_staff_id: staffId || null,
+      processed_at: new Date(),
+    },
+    trx,
+  );
+  return folio;
 }
 
 /** Today's sales: order count, totals and payments per method. */

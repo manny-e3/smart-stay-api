@@ -1120,6 +1120,67 @@ op('post', '/guest/item-requests', {
   errors: [400, 429],
 });
 
+const diningOrder = obj({
+  id: int(),
+  orderNumber: str(),
+  status: str({ enum: ['sent_to_kitchen', 'preparing', 'on_the_way', 'served', 'completed', 'voided'] }),
+  statusLabel: str(),
+  deliveryTime: nul(str()),
+  notes: str(),
+  subtotal: num(),
+  tax: num(),
+  total: num(),
+  currency: str(),
+  chargedToRoom: bool(),
+  canCancel: bool(),
+  createdAt: str(),
+  items: arr(obj({ id: int(), name: str(), quantity: int(), unitPrice: num(), total: num(), note: str() })),
+});
+op('get', '/guest/dining/menu', {
+  tag: 'Guest app',
+  summary: 'Room service menu (food & drinks)',
+  auth: 'guest',
+  description: 'Available items of the room service kitchen, each with its category and `section` (food or drinks). Prices exclude `taxRate`.',
+  data: obj({
+    currency: str(),
+    kitchen: obj({ name: str(), openingHours: nul(str()), isOpen: bool() }),
+    categories: arr(obj({ id: int(), name: str(), section: str({ enum: ['food', 'drinks'] }) })),
+    items: arr(obj({ id: int(), name: str(), description: str(), price: num(), taxRate: num(), categoryId: nul(int()), categoryName: str(), section: str(), imageUrl: nul(str()), isAvailable: bool() })),
+  }),
+});
+op('get', '/guest/dining/orders', {
+  tag: 'Guest app',
+  summary: 'My room service orders this stay',
+  auth: 'guest',
+  data: arr(diningOrder),
+});
+op('post', '/guest/dining/orders', {
+  tag: 'Guest app',
+  summary: 'Order room service',
+  auth: 'guest',
+  description: 'Prices come from the menu, never the app. The total (with tax) is added to the stay\'s room bill and the order goes to the kitchen queue (`roomservice:order` socket event), where the ticket prints. Needs a checked-in room.',
+  body: obj(
+    {
+      items: arr(obj({ menuItemId: int(), quantity: int({ minimum: 1, maximum: 20 }), note: str() }, ['menuItemId', 'quantity'])),
+      notes: str(),
+      deliveryTime: str({ example: 'As soon as possible' }),
+    },
+    ['items'],
+  ),
+  data: diningOrder,
+  status: 201,
+  errors: [400, 429],
+});
+op('post', '/guest/dining/orders/{id}/cancel', {
+  tag: 'Guest app',
+  summary: 'Cancel a room service order',
+  auth: 'guest',
+  description: 'Only until the kitchen starts preparing it (409 after). The charge is reversed on the room bill.',
+  params: [pathId()],
+  data: diningOrder,
+  errors: [404, 409],
+});
+
 op('get', '/guest/history', {
   tag: 'Guest app',
   summary: 'List past and current stays for this guest',

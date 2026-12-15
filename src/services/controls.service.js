@@ -15,6 +15,18 @@ import { getSettings } from './settings.service.js';
 
 export const GUEST_DEVICE_TYPES = ['light', 'thermostat', 'curtain', 'tv', 'speaker', 'other'];
 
+// A room controller (ESP32 hub) reports every few seconds; after this long without word, its relays count as offline.
+const HUB_HEARTBEAT_MS = 90 * 1000;
+
+/** Whether a device can take commands now: not marked offline, and if it hangs off a room hub, heard from recently. */
+export function isDeviceReachable(device) {
+  if (device.online === false || device.online === 0) return false;
+  const caps = typeof device.capabilities === 'string' ? JSON.parse(device.capabilities || '{}') : device.capabilities || {};
+  if (!caps.hubDeviceId) return true;
+  const seen = device.last_seen_at ? new Date(device.last_seen_at).getTime() : 0;
+  return seen > 0 && Date.now() - seen <= HUB_HEARTBEAT_MS;
+}
+
 const DEFAULT_CAPABILITIES = {
   light: { dimmable: false },
   thermostat: { modes: ['cool', 'heat', 'auto', 'fan'], fanSpeeds: ['auto', 'low', 'medium', 'high'], step: 0.5 },
@@ -48,7 +60,7 @@ export function toGuestDevice(device, settings) {
     externalId: device.external_id,
     type: device.type,
     name: device.name || device.type,
-    online: device.online ?? true,
+    online: isDeviceReachable(device),
     state: visible,
     ...(device.type === 'thermostat' ? { eco: state.mode === 'eco' } : {}),
     capabilities: capabilitiesFor(device, settings),
@@ -221,7 +233,7 @@ export async function guestCommand({ roomId, guestId }, deviceId, body) {
   const settings = await getSettings();
   const device = await Device.findInRoomOfTypes(deviceId, roomId, GUEST_DEVICE_TYPES);
   if (!device) throw notFound('Device');
-  if (device.online === false) throw new AppError(409, `${device.name || 'This device'} is offline. Please contact the front desk.`, 'DEVICE_OFFLINE');
+  if (!isDeviceReachable(device)) throw new AppError(409, `${device.name || 'This device'} is offline. Please contact the front desk.`, 'DEVICE_OFFLINE');
 
   const parsed = commandSchema(device, capabilitiesFor(device, settings)).safeParse(body ?? {});
   if (!parsed.success) {

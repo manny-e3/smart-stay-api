@@ -115,6 +115,7 @@ describe('room service', () => {
     const res = await api().get(url);
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe('image/png');
+    expect(Buffer.from(res.body).equals(Buffer.from(png.split(',')[1], 'base64'))).toBe(true);
     expect((await api().get('/uploads/missing-1.png')).status).toBe(404);
   });
 

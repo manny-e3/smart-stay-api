@@ -33,13 +33,14 @@ export async function serveUploadedFile(req, res, next) {
   const { filename } = req.params;
   if (!SAFE_NAME.test(filename)) return next();
   try {
-    const file = await db('uploaded_files').where({ filename }).first('content_type', 'data');
+    // Read as "bytes": knexfile's typeCast turns columns named "data" (JSON elsewhere) into text
+    const file = await db('uploaded_files').where({ filename }).first('content_type', 'data as bytes');
     if (!file) return next();
     // A filename is never reused, so the photo can be cached for good
     res.setHeader('Content-Type', file.content_type);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.end(file.data);
+    res.end(file.bytes);
   } catch (err) {
     next(err);
   }

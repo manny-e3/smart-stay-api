@@ -54,6 +54,25 @@ describe('ESP32 room hub commands', () => {
     expect(await hubPoll()).toEqual([]);
   });
 
+  it('a queued command is not a heartbeat: only the hub itself makes the room look live', async () => {
+    await hubTelemetry();
+    const guest = await signedInGuest();
+    const light = await hubDevice(`light-${room.number}`);
+    const longAgo = new Date(Date.now() - 3_600_000);
+    await db('device_states').where({ device_id: light.id }).update({ last_seen_at: longAgo });
+
+    // The hub has gone quiet, so the guest app refuses the command...
+    expect((await guest(`/guest/devices/${light.id}/command`, { on: true })).body.code).toBe('DEVICE_OFFLINE');
+    // ...and a rule or the dashboard queueing one does not refresh "last seen" either
+    const { sendDeviceCommand } = await import('../src/services/controls.service.js');
+    const { findWithAdapterAndState } = await import('../src/models/device.model.js');
+    const device = await findWithAdapterAndState(light.id);
+    expect((await sendDeviceCommand(device, { on: true }, { source: 'rule' })).ok).toBe(true);
+    const after = await db('device_states').where({ device_id: light.id }).first();
+    expect(new Date(after.last_seen_at).getTime()).toBe(longAgo.getTime());
+    expect(JSON.parse(typeof after.state === 'string' ? after.state : JSON.stringify(after.state))).toMatchObject({ on: true });
+  });
+
   it('maps the AC and old channel names to the right relay; setpoint-only changes switch nothing', async () => {
     await hubTelemetry({ light: false, ac: true, tv: false, fridge: true });
     const guest = await signedInGuest();

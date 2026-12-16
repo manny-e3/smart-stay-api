@@ -106,6 +106,18 @@ describe('room service', () => {
     expect((await g.post(`/guest/dining/orders/${order.id}/cancel`)).status).toBe(409);
   });
 
+  it('keeps uploaded photos in the database and serves them at /uploads', async () => {
+    const manager = await as('manager');
+    const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const { url } = (await manager.post('/admin/room-service/menu/photo').send({ dataUrl: png })).body.data;
+    expect(url).toMatch(/^\/uploads\/menu-[a-z0-9-]+\.png$/);
+    expect(await db('uploaded_files').where({ filename: url.split('/').pop() }).first('size_bytes')).toBeTruthy();
+    const res = await api().get(url);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toBe('image/png');
+    expect((await api().get('/uploads/missing-1.png')).status).toBe(404);
+  });
+
   it('refuses orders from guests who are not checked in', async () => {
     expect((await api().get('/guest/dining/menu')).status).toBe(401);
   });

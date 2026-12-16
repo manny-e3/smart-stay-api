@@ -179,9 +179,10 @@ export class Esp32Adapter extends BaseAdapter {
     if (!RELAYS.includes(relay)) return { ok: false, error: `"${device.name || ext}" is not a relay on the room hub` };
 
     const on = relayStateFor(command);
-    if (on === undefined) return { ok: true };
+    // `queued`: the hub hasn't confirmed anything yet, so callers must not treat this as a heartbeat
+    if (on === undefined) return { ok: true, queued: true };
     enqueueCommand(roomNumber, relay, on);
-    return { ok: true, state: device.type === 'thermostat' ? { power: on, on } : { on } };
+    return { ok: true, queued: true, state: device.type === 'thermostat' ? { power: on, on } : { on } };
   }
 
   async fetchEnergyReadings(devices, since) {

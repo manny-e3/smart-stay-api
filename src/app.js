@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { env } from './config/env.js';
 import { buildRoutes } from './routes/index.js';
 import { notFoundHandler, errorHandler } from './middleware/errorHandler.js';
+import { serveUploadedFile } from './services/uploads.service.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -46,6 +47,8 @@ export function createApp() {
   if (fs.existsSync(rootUploadsDir)) {
     app.use('/uploads', express.static(rootUploadsDir));
   }
+  // Photos uploaded since uploads moved to the database (the host's disk is wiped on redeploy)
+  app.get('/uploads/:filename', serveUploadedFile);
 
   app.get('/', (req, res) => res.json({ success: true, message: 'SmartStay API is running' }));
   // Routes are served at the root (/staff, /admin, /integrations) and under /api for proxies that need a prefix.

@@ -22,7 +22,7 @@ async function upsertState(trx, deviceId, { online, state }, seenAt) {
   const current = await Device.lockState(deviceId, trx);
   const nextState = state ? { ...(current?.state || {}), ...state } : current?.state || {};
   const nextOnline = online ?? current?.online ?? true;
-  if (current) await Device.updateState(deviceId, { online: nextOnline, state: nextState, last_seen_at: seenAt }, trx);
+  if (current) await Device.updateState(deviceId, { online: nextOnline, state: nextState, ...(seenAt ? { last_seen_at: seenAt } : {}) }, trx);
   else await Device.insertState({ deviceId, online: nextOnline, state: nextState, lastSeenAt: seenAt }, trx);
   return { wasOnline: current ? Boolean(current.online) : true, online: nextOnline, state: nextState };
 }
@@ -37,7 +37,11 @@ export async function ingestEvent(device, { type, payload = {}, occurredAt = new
 
     switch (type) {
       case 'status':
-        stateChange = await upsertState(trx, device.id, { online: payload.online, state: payload.state }, at);
+        // reported: false = a command we queued (e.g. for an ESP32 hub), not word from the device:
+        // save the requested state but leave online and last seen to the device's own reports.
+        stateChange = payload.reported === false
+          ? await upsertState(trx, device.id, { state: payload.state }, null)
+          : await upsertState(trx, device.id, { online: payload.online, state: payload.state }, at);
         break;
       case 'online':
         stateChange = await upsertState(trx, device.id, { online: true }, at);

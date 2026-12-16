@@ -211,7 +211,7 @@ export async function runRule(rule, trigger, { now = new Date(), staffId = null 
         newState.ecoSince = now.toISOString();
         newState.modeBeforeEco = device.state?.mode ?? null;
       }
-      await ingestEvent(device, { type: 'status', payload: { online: true, state: newState } });
+      await ingestEvent(device, { type: 'status', payload: { online: true, state: newState, ...(result.queued ? { reported: false } : {}) } });
     } else {
       failed++;
       failures.push({ deviceId: device.id, roomId: device.room_id, error: result.error });

@@ -22,7 +22,8 @@ const HUB_HEARTBEAT_MS = 90 * 1000;
 export function isDeviceReachable(device) {
   if (device.online === false || device.online === 0) return false;
   const caps = typeof device.capabilities === 'string' ? JSON.parse(device.capabilities || '{}') : device.capabilities || {};
-  if (!caps.hubDeviceId) return true;
+  const onHub = Boolean(caps.hubDeviceId) || device.a_vendor === 'esp32' || device.vendor === 'esp32';
+  if (!onHub) return true;
   const seen = device.last_seen_at ? new Date(device.last_seen_at).getTime() : 0;
   return seen > 0 && Date.now() - seen <= HUB_HEARTBEAT_MS;
 }
@@ -223,7 +224,7 @@ export async function sendDeviceCommand(device, input, { source = 'guest', guest
   }
   // Keep only fields the adapter reported, plus what we asked for.
   const newState = { ...state, ...(result.state ? Object.fromEntries(Object.entries(result.state).filter(([k]) => k !== 'lastAction' && k !== 'action')) : {}) };
-  await ingestEvent(device, { type: 'status', payload: { online: true, state: newState } });
+  await ingestEvent(device, { type: 'status', payload: { online: true, state: newState, ...(result.queued ? { reported: false } : {}) } });
   const fresh = await Device.findWithAdapterAndState(device.id);
   return { ok: true, latencyMs, device: toGuestDevice(fresh, await getSettings()) };
 }

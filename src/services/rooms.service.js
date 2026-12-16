@@ -1,7 +1,3 @@
-import crypto from 'node:crypto';
-import path from 'node:path';
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { transaction } from '../config/db.js';
 import * as Room from '../models/room.model.js';
 import * as Device from '../models/device.model.js';
@@ -9,14 +5,9 @@ import * as Stay from '../models/stay.model.js';
 import { recordAudit } from './audit.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { bus, EVENTS } from '../realtime/eventBus.js';
-import { detectImage } from '../utils/storage.js';
-
-const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+import { savePublicPhoto } from './uploads.service.js';
 
 /** Adding, editing and removing rooms and the devices in them (one room at a time). */
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const uploadsDir = path.resolve(__dirname, '../../uploads');
 
 const staffActor = (actor) => ({ type: 'staff', id: actor.id });
 const parseImages = (images) => (Array.isArray(images) ? images : typeof images === 'string' ? JSON.parse(images || '[]') : []);
@@ -24,23 +15,8 @@ const parseImages = (images) => (Array.isArray(images) ? images : typeof images 
 /** Vendor device id for a device added by hand, e.g. "light-bedside-101". */
 const generatedExternalId = (type, name, roomNumber) => `${type}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${roomNumber}`;
 
-/** Saves a base64 data-URL image under /uploads and returns its public URL. */
-export async function uploadRoomPhoto(dataUrl, prefix = 'room') {
-  if (!dataUrl || typeof dataUrl !== 'string') throw badRequest('Invalid data URL');
-  const matches = dataUrl.match(/^data:image\/[a-zA-Z0-9.+-]+;base64,(.+)$/s);
-  if (!matches) throw badRequest('Image must be a valid base64 data URL (e.g. data:image/jpeg;base64,...)');
-
-  const buffer = Buffer.from(matches[1], 'base64');
-  if (buffer.length > MAX_PHOTO_BYTES) throw badRequest('Each photo must be 8 MB or smaller');
-  // /uploads is public, so trust the file's real bytes, never the declared type (an SVG could carry script)
-  const kind = detectImage(buffer);
-  if (!kind || kind.ext === 'heic') throw badRequest('Photos must be JPEG, PNG or WebP images');
-
-  if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
-  const filename = `${prefix}-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${kind.ext}`;
-  await fs.promises.writeFile(path.join(uploadsDir, filename), buffer);
-  return { url: `/uploads/${filename}`, filename, sizeBytes: buffer.length };
-}
+/** Saves a base64 data-URL image (in the database, served at /uploads) and returns its public URL. */
+export const uploadRoomPhoto = (dataUrl, prefix = 'room') => savePublicPhoto(dataUrl, prefix);
 
 /** Adds devices to a new or edited room, attached to the first enabled adapter. */
 async function addDevices(trx, roomId, roomNumber, devices) {

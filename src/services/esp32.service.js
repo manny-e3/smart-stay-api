@@ -304,22 +304,47 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
         frequency: pzem.frequency,
         pf: pzem.pf,
       };
+
+      // pzem.energy is the meter's lifetime counter (Wh). The hour's use is the counter now minus
+      // the counter when the hour started, so remember that starting value in the meter's state.
+      const counter = Number(pzem.energy);
+      const hasCounter = pzem.online !== false && pzem.energy !== undefined && pzem.energy !== null && Number.isFinite(counter);
+      const periodStart = new Date(now);
+      periodStart.setUTCMinutes(0, 0, 0);
+      let hourUsedKwh = null;
+      if (hasCounter) {
+        const prevRow = await db('device_states').where({ device_id: meterDev.id }).first('state', 'last_seen_at');
+        let prev = prevRow?.state;
+        if (typeof prev === 'string') {
+          try { prev = JSON.parse(prev); } catch { prev = null; }
+        }
+        const prevSeen = prevRow?.last_seen_at ? new Date(prevRow.last_seen_at).getTime() : 0;
+        const prevCounter = Number(prev?.energy);
+        let hourStartWh = Number(prev?.hourStartWh);
+        if (prev?.hourPeriod !== periodStart.toISOString() || !Number.isFinite(hourStartWh) || counter < hourStartWh) {
+          // New hour (or the meter was reset): start from the last count if it is recent, so the
+          // minutes between the last report of the previous hour and now are not lost.
+          const recent = now.getTime() - prevSeen < 10 * 60_000;
+          hourStartWh = recent && Number.isFinite(prevCounter) && prevCounter <= counter ? prevCounter : counter;
+        }
+        state.hourPeriod = periodStart.toISOString();
+        state.hourStartWh = hourStartWh;
+        hourUsedKwh = Number(((counter - hourStartWh) / 1000).toFixed(4));
+      }
+
       await Device.updateState(meterDev.id, { online: Boolean(pzem.online !== false), state, last_seen_at: now });
       bus.publish(EVENTS.DEVICE_STATE, { deviceId: meterDev.id, roomId: room.id, online: pzem.online !== false, state });
 
-      // Record hourly kWh into energy_readings table
-      if (pzem.energy !== undefined && pzem.energy !== null) {
-        const periodStart = new Date(now);
-        periodStart.setUTCMinutes(0, 0, 0);
-        const kwh = Number((pzem.energy / 1000.0).toFixed(4));
+      // Record this hour's kWh into energy_readings
+      if (hourUsedKwh !== null) {
         try {
           await Energy.upsertMany([
             {
               room_id: room.id,
               device_id: meterDev.id,
               period_start: periodStart,
-              kwh,
-              source: 'esp32_pzem',
+              kwh: hourUsedKwh,
+              source: 'esp32_meter',
             },
           ]);
         } catch (err) {

@@ -2,6 +2,7 @@ import * as Energy from '../models/energy.model.js';
 import * as Device from '../models/device.model.js';
 import { adapterFor } from '../integrations/devices/index.js';
 import { badRequest } from '../utils/errors.js';
+import { env } from '../config/env.js';
 
 /** Energy analytics (Release 2): charts, top 10, CSV export and importing readings from meters. */
 
@@ -23,6 +24,26 @@ function assertRange(q) {
   }
 }
 
+const METER_ONLINE_MS = 90 * 1000; // same window the room board uses for hubs
+
+/** Meters installed, how many reported in the last 90 s, and their combined power draw right now. */
+export function summarizeMeters(rows, now = Date.now()) {
+  let online = 0;
+  let watts = 0;
+  for (const m of rows) {
+    const seen = m.last_seen_at ? new Date(m.last_seen_at).getTime() : 0;
+    if (!m.online || now - seen > METER_ONLINE_MS) continue;
+    online += 1;
+    let state = m.state;
+    if (typeof state === 'string') {
+      try { state = JSON.parse(state); } catch { state = {}; }
+    }
+    const w = Number(state?.power);
+    if (Number.isFinite(w) && w > 0) watts += w;
+  }
+  return { total: rows.length, online, liveKw: round(watts / 1000) };
+}
+
 /** Energy use grouped by room or floor over hour/day/month buckets, plus the top 10 rooms. */
 export async function getEnergy(query) {
   assertRange(query);
@@ -40,13 +61,26 @@ export async function getEnergy(query) {
     s.total += Number(row.kwh);
   }
 
-  const [top10, total] = await Promise.all([Energy.top10Rooms(filters), Energy.totalKwh(filters)]);
+  // The same length of time just before the range, for "vs previous period"
+  const span = range.to.getTime() - range.from.getTime();
+  const previous = { ...filters, from: new Date(range.from.getTime() - span), to: range.from };
+
+  const [top10, total, previousTotal, roomsReporting, meterRows] = await Promise.all([
+    Energy.top10Rooms(filters),
+    Energy.totalKwh(filters),
+    Energy.totalKwh(previous),
+    Energy.roomsReporting(filters),
+    Energy.liveMeters(filters),
+  ]);
   return {
     from: range.from,
     to: range.to,
     groupBy,
     interval,
     totalKwh: round(total),
+    previousTotalKwh: round(previousTotal),
+    roomsReporting,
+    meters: summarizeMeters(meterRows),
     series: [...series.values()].map((s) => ({ ...s, total: round(s.total) })).sort((a, b) => b.total - a.total),
     top10: top10.map((t) => ({ roomId: t.room_id, number: t.number, floor: t.floor, kwh: round(t.kwh) })),
   };
@@ -78,6 +112,8 @@ export async function saveReadings(readings, source = 'adapter') {
 export async function importEnergyReadings() {
   let total = 0;
   for (const adapter of await Device.listEnabledAdapters()) {
+    // The simulator's readings are made up: keep them out of a live hotel's database
+    if (adapter.vendor === 'mock' && env.isProd) continue;
     const meters = await Device.listMetersForAdapter(adapter.id);
     if (!meters.length) continue;
     const last = await Energy.latestReadingAt(meters.map((m) => m.id));

@@ -20,6 +20,7 @@ import { canonicalRelay, onCommand, RELAYS } from './esp32.queue.js';
 let client = null;
 let unsubscribe = null;
 const unlinkedWarnedAt = new Map(); // device code -> last "not linked to a room" warning (ms)
+const lastHeardAt = new Map(); // device code -> last telemetry message (ms)
 
 const num = (v) => {
   if (v === null || v === undefined || v === '') return null;
@@ -132,6 +133,12 @@ export async function handleMessage(topic, payload) {
     return;
   }
 
+  // Log when a hub starts (or resumes) reporting, so the Render log shows whether hubs get through
+  const now = Date.now();
+  const lastHeard = lastHeardAt.get(deviceId) || 0;
+  if (now - lastHeard > 2 * 60_000) console.log(`[mqtt] Receiving telemetry from hub ${deviceId}`);
+  lastHeardAt.set(deviceId, now);
+
   try {
     await acceptTelemetry(toTelemetryBody(deviceId, msg));
   } catch (err) {
@@ -159,7 +166,11 @@ export async function pushCommand(roomNumber, deviceKey, state, publish = (t, m)
 }
 
 export function startMqttBridge() {
-  if (!env.mqtt.url || client) return;
+  if (client) return;
+  if (!env.mqtt.url) {
+    if (!env.isTest) console.warn('[mqtt] MQTT_URL is empty: the bridge is off, so MQTT hubs will show offline.');
+    return;
+  }
   const prefix = env.mqtt.topicPrefix;
 
   client = mqtt.connect(env.mqtt.url, {
@@ -179,6 +190,7 @@ export function startMqttBridge() {
     handleMessage(topic, payload);
   });
   client.on('error', (err) => console.error(`[mqtt] ${err.message}`));
+  client.on('offline', () => console.warn(`[mqtt] Lost the connection to ${env.mqtt.url}, reconnecting...`));
 
   unsubscribe = onCommand((roomNumber, deviceKey, state) => {
     pushCommand(roomNumber, deviceKey, state).catch((err) => console.error(`[mqtt] command for room ${roomNumber} failed: ${err.message}`));

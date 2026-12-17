@@ -39,14 +39,21 @@ server.listen(listenTarget, async () => {
   } else {
     console.log(`SmartStay API listening on http://localhost:${env.port} (${env.nodeEnv})`);
   }
-  try {
-    await testConnection();
-    console.log(`MySQL connected (${env.db.database})`);
-    startJobs();
-    startMqttBridge();
-  } catch (err) {
-    console.error(`MySQL not connected: ${err.message}. Background jobs not started.`);
+  // The remote database sometimes refuses the first connection. Keep trying instead of running
+  // for days without background jobs or the MQTT bridge (every hub would then look offline).
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await testConnection();
+      console.log(`MySQL connected (${env.db.database})`);
+      break;
+    } catch (err) {
+      const waitS = Math.min(60, 5 * attempt);
+      console.error(`MySQL not connected (attempt ${attempt}): ${err.message}. Retrying in ${waitS}s.`);
+      await new Promise((r) => setTimeout(r, waitS * 1000));
+    }
   }
+  startJobs();
+  startMqttBridge();
 });
 
 server.on('error', (err) => {

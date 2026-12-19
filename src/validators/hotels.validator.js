@@ -34,7 +34,7 @@ export const createHotelBody = z.object({
   admin: z.object({
     name: z.string().trim().min(2).max(120),
     email: z.string().trim().email().max(190),
-    password: z.string().min(10).max(128),
+    password: z.string().min(6).max(128),
   }),
 });
 

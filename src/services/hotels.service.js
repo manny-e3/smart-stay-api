@@ -71,7 +71,7 @@ export async function listPlatformAudit({ limit = 50 } = {}) {
 
 export async function listPublicHotels(q) {
   const res = await Hotel.list({ status: 'active', q, page: 1, limit: 50 });
-  return res.data.map((h) => ({ id: h.id, name: h.name, slug: h.slug, code: h.code }));
+  return res.items.map((h) => ({ id: h.id, name: h.name, slug: h.slug, code: h.code }));
 }
 
 export async function getPublicHotelByCode(codeOrSlug) {
@@ -83,7 +83,7 @@ export async function getPublicHotelByCode(codeOrSlug) {
 
 export async function listHotels(query) {
   const res = await Hotel.list(query);
-  return { ...res, data: res.data.map(publicHotel) };
+  return { ...res, items: res.items.map(publicHotel) };
 }
 
 export async function getHotel(id) {
@@ -94,8 +94,8 @@ export async function getHotel(id) {
 
 /** Onboards a new hotel together with its initial hotel admin account and default settings. */
 export async function onboardHotel({ name, slug, code, plan, contactEmail, contactPhone, address, admin }, actor, ip) {
-  if (!isStrongPassword(admin.password)) {
-    throw badRequest(`Admin password must be ${PASSWORD_RULES}`);
+  if (!admin?.password || admin.password.length < 6) {
+    throw badRequest('Admin password must be at least 6 characters');
   }
 
   const finalSlug = slug || toSlug(name);

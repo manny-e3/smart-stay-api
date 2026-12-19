@@ -24,8 +24,8 @@ export const ORDER_FLOW = ['sent_to_kitchen', 'preparing', 'on_the_way', 'served
 const ACTIVE = ['sent_to_kitchen', 'preparing', 'on_the_way'];
 const STATUS_LABELS = { sent_to_kitchen: 'Received', preparing: 'Preparing', on_the_way: 'On the way', served: 'Delivered', completed: 'Delivered', voided: 'Cancelled', draft: 'Draft' };
 
-async function outlet() {
-  const row = await RS.findOutlet();
+async function outlet(hotelId = null) {
+  const row = await RS.findOutlet(hotelId);
   if (!row) throw notFound('Room service kitchen');
   return row;
 }
@@ -117,8 +117,8 @@ function announce(action, order) {
 /* ---- guest app ------------------------------------------------------------------------- */
 
 /** The menu guests can order from: available items in visible categories, grouped by Food / Drinks. */
-export async function guestMenu() {
-  const out = await outlet();
+export async function guestMenu(hotelId = null) {
+  const out = await outlet(hotelId);
   const [{ booking_currency: currency }, categories, items] = await Promise.all([getSettings(), RS.categories(out.id, { activeOnly: true }), RS.menuItems(out.id, { guestView: true })]);
   const menu = items.map(toMenuItem);
   const used = new Set(menu.map((m) => m.categoryId));

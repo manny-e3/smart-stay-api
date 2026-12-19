@@ -82,12 +82,14 @@ export function increaseStock(id, quantity, trx = db) {
  * max_qty is the per-request limit, capped at what is currently in stock.
  * Returns [{ id, name, unit, category_name, max_qty }].
  */
-export function listGuestRequestable(trx = db) {
-  return trx('inventory_items as i')
+export function listGuestRequestable(trx = db, hotelId = null) {
+  const q = trx('inventory_items as i')
     .leftJoin('inventory_categories as c', 'c.id', 'i.category_id')
     .where('i.is_active', true)
     .where('i.guest_requestable', true)
-    .where('i.current_stock', '>', 0)
+    .where('i.current_stock', '>', 0);
+  if (hotelId != null) q.where('i.hotel_id', hotelId);
+  return q
     .select('i.id', 'i.name', 'i.unit', 'c.name as category_name', db.raw('LEAST(i.guest_max_qty, i.current_stock) as max_qty'))
     .orderBy([{ column: 'c.name' }, { column: 'i.name' }]);
 }

@@ -18,24 +18,43 @@ import { submitFeedback } from './feedback.service.js';
  */
 
 /** Help and welcome screen content. Public. */
-export async function getInfo() {
-  const s = await getSettings();
-  return { hotelName: s.hotel_name, receptionPhone: s.reception_phone || null, faqs: s.guest_faqs, privacyNotice: s.privacy_notice || null, quickLinks: s.guest_quick_links };
+export async function getInfo(hotelId = 1) {
+  const s = await getSettings(hotelId);
+  return {
+    hotelId: hotelId ?? 1,
+    hotelName: s.hotel_name,
+    logoUrl: s.hotel_logo_url ?? null,
+    primaryColor: s.primary_color || '#0B1F3A',
+    accentColor: s.accent_color || '#FED255',
+    receptionPhone: s.reception_phone || null,
+    faqs: s.guest_faqs,
+    privacyNotice: s.privacy_notice || null,
+    quickLinks: s.guest_quick_links,
+  };
 }
 
 /** Everything the home screen shows. Works without a room (before check-in or between stays). */
-export async function getHome({ stayId, roomId, guestId }) {
+export async function getHome({ stayId, roomId, guestId, hotelId = 1 }) {
   const [stay, guest, room, settings, status, key, eco] = await Promise.all([
     stayId ? Stay.findById(stayId) : null,
     Guest.findById(guestId),
     roomId ? Room.findForGuest(roomId) : null,
-    getSettings(),
+    getSettings(hotelId),
     roomId ? getRoomStatus(roomId) : { dnd: false, cleaningRequested: false, cleaningRequestedAt: null },
     roomId ? keySummary(stayId, roomId) : null,
     roomId ? roomEcoState(roomId) : null,
   ]);
   return {
-    hotel: { name: settings.hotel_name, receptionPhone: settings.reception_phone || null, acMinTemp: settings.ac_min_temp, acMaxTemp: settings.ac_max_temp },
+    hotel: {
+      id: hotelId ?? 1,
+      name: settings.hotel_name,
+      logoUrl: settings.hotel_logo_url ?? null,
+      primaryColor: settings.primary_color || '#0B1F3A',
+      accentColor: settings.accent_color || '#FED255',
+      receptionPhone: settings.reception_phone || null,
+      acMinTemp: settings.ac_min_temp,
+      acMaxTemp: settings.ac_max_temp,
+    },
     guest: guest ? { id: guest.id, firstName: guest.first_name, lastName: guest.last_name, email: guest.email, phone: guest.phone, language: guest.language } : { firstName: '', lastName: '' },
     stay: stay
       ? { reference: stay.reference, arrival: stay.check_in_at, departure: stay.check_out_at, checkedInAt: stay.checked_in_at, adults: stay.adults, children: stay.children }

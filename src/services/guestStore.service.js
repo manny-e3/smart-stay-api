@@ -11,8 +11,8 @@ import { createGuestRequest, getGuestRequest } from './requests.service.js';
 
 const toItem = (r) => ({ id: r.id, name: r.name, unit: r.unit, category: r.category_name ?? null, maxQty: Number(r.max_qty) });
 
-export async function listItems() {
-  return (await listGuestRequestable()).map(toItem);
+export async function listItems(hotelId = null) {
+  return (await listGuestRequestable(db, hotelId)).map(toItem);
 }
 
 /** body: { items: [{ itemId, quantity }], note? } — needs an active room. */

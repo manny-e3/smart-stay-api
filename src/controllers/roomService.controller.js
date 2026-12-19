@@ -6,7 +6,7 @@ import * as roomService from '../services/roomService.service.js';
 
 /** GET /guest/dining/menu */
 export async function guestMenu(req, res) {
-  res.json({ success: true, data: await roomService.guestMenu() });
+  res.json({ success: true, data: await roomService.guestMenu(req.guest.hotelId ?? null) });
 }
 
 /** GET /guest/dining/orders */

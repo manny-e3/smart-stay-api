@@ -14,8 +14,7 @@ import { getSettings, updateSettings } from './settings.service.js';
  */
 
 const CACHE_MS = 10_000;
-let cache = null;
-let cachedAt = 0;
+const cacheByHotel = new Map();
 
 const safeDecrypt = (text) => {
   try {
@@ -25,15 +24,17 @@ const safeDecrypt = (text) => {
   }
 };
 
-async function loadAll() {
-  if (cache && Date.now() - cachedAt < CACHE_MS) return cache;
-  const rows = await Gateway.findAll();
+async function loadAll(hotelId = 1) {
+  const hid = hotelId ?? 1;
+  const hit = cacheByHotel.get(hid);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+  const rows = await Gateway.findAll(hid);
   const byId = Object.fromEntries(rows.map((r) => [r.provider, r]));
-  cache = {};
+  const data = {};
   for (const id of PROVIDER_IDS) {
     const row = byId[id];
     if (row) {
-      cache[id] = {
+      data[id] = {
         provider: id,
         enabled: Boolean(row.enabled),
         publicKey: row.public_key || '',
@@ -43,37 +44,38 @@ async function loadAll() {
         source: 'admin',
       };
     } else if (id === 'paystack' && env.paystack.secretKey) {
-      cache[id] = { provider: id, enabled: true, publicKey: env.paystack.publicKey, secretKey: env.paystack.secretKey, webhookSecret: '', updatedAt: null, source: 'env' };
+      data[id] = { provider: id, enabled: true, publicKey: env.paystack.publicKey, secretKey: env.paystack.secretKey, webhookSecret: '', updatedAt: null, source: 'env' };
     } else {
-      cache[id] = { provider: id, enabled: false, publicKey: '', secretKey: '', webhookSecret: '', updatedAt: null, source: 'none' };
+      data[id] = { provider: id, enabled: false, publicKey: '', secretKey: '', webhookSecret: '', updatedAt: null, source: 'none' };
     }
   }
-  cachedAt = Date.now();
-  return cache;
+  cacheByHotel.set(hid, { data, at: Date.now() });
+  return data;
 }
 
-export const clearGatewayCache = () => {
-  cache = null;
+export const clearGatewayCache = (hotelId = null) => {
+  if (hotelId != null) cacheByHotel.delete(hotelId);
+  else cacheByHotel.clear();
 };
 
 /** Full config (with decrypted secrets) for payment code. Never send this to a client. */
-export async function getGatewayConfig(provider) {
+export async function getGatewayConfig(provider, hotelId = 1) {
   if (!providerFor(provider)) return null;
-  return (await loadAll())[provider];
+  return (await loadAll(hotelId))[provider];
 }
 
 const isUsable = (cfg) => Boolean(cfg?.enabled && cfg.secretKey);
 
 /** Providers guests can pay with right now. */
-export async function enabledProviders() {
-  const all = await loadAll();
+export async function enabledProviders(hotelId = 1) {
+  const all = await loadAll(hotelId);
   return PROVIDER_IDS.filter((id) => isUsable(all[id])).map((id) => ({ id, label: PROVIDERS[id].label, description: PROVIDERS[id].description }));
 }
 
 /** What the guest app needs to offer payment options. */
-export async function paymentOptions() {
-  const settings = await getSettings();
-  return { currency: settings.booking_currency, payAtHotel: settings.pay_at_hotel_enabled, providers: await enabledProviders() };
+export async function paymentOptions(hotelId = 1) {
+  const settings = await getSettings(hotelId);
+  return { currency: settings.booking_currency, payAtHotel: settings.pay_at_hotel_enabled, providers: await enabledProviders(hotelId) };
 }
 
 const hint = (secret) => (secret ? `••••${secret.slice(-4)}` : null);

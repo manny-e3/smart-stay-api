@@ -15,7 +15,8 @@ import * as hotelsService from '../services/hotels.service.js';
 
 /** GET /guest/info (public) */
 export async function info(req, res) {
-  res.json({ success: true, data: await guestAppService.getInfo() });
+  const hotelId = req.query.hotelId ? Number(req.query.hotelId) : 1;
+  res.json({ success: true, data: await guestAppService.getInfo(Number.isFinite(hotelId) ? hotelId : 1) });
 }
 
 /** GET /guest/hotels (public) */
@@ -130,7 +131,7 @@ export async function updatePreferences(req, res) {
 
 /** GET /guest/store-items — items the hotel lets guests request, with how many they can ask for. */
 export async function storeItems(req, res) {
-  res.json({ success: true, data: await guestStoreService.listItems() });
+  res.json({ success: true, data: await guestStoreService.listItems(req.guest.hotelId ?? null) });
 }
 
 /** POST /guest/item-requests */

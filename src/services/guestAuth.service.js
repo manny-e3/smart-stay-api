@@ -1,4 +1,4 @@
-﻿import jwt from 'jsonwebtoken';
+import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { env } from '../config/env.js';
 import * as Guest from '../models/guest.model.js';
@@ -178,9 +178,11 @@ export async function resolveGuestToken(token) {
   }
 
   const room = stay?.room_id ? await Room.findById(stay.room_id) : null;
+  const hotelId = stay?.hotel_id ?? room?.hotel_id ?? 1;
   return {
     guestId: session.guest_id,
     stayId: stayId || null,
+    hotelId,
     roomId: room?.id || null,
     roomNumber: room?.number || null,
     sessionId: session.id,

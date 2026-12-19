@@ -191,7 +191,7 @@ export async function restockMinibar(roomId, { items = [] }, staffId) {
  * Items guests can request in the guest app: active, guest_requestable, in stock.
  * Returns [{ id, name, unit, category_name, max_qty }] (max_qty = min(guest_max_qty, current_stock)).
  */
-export const listGuestRequestable = (trx = db) => Inventory.listGuestRequestable(trx);
+export const listGuestRequestable = (trx = db, hotelId = null) => Inventory.listGuestRequestable(trx, hotelId);
 
 /**
  * Takes items out of stock when staff deliver a guest's item request and records a 'guest_issue' movement.

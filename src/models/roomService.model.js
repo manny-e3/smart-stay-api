@@ -4,8 +4,10 @@ import { db } from '../config/db.js';
 
 export const ROOM_SERVICE_OUTLET_CODE = 'OUT-IRD';
 
-export function findOutlet() {
-  return db('pos_outlets').where({ code: ROOM_SERVICE_OUTLET_CODE }).first();
+export function findOutlet(hotelId = null) {
+  const q = db('pos_outlets').where({ code: ROOM_SERVICE_OUTLET_CODE });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q.first();
 }
 
 /* ---- menu ------------------------------------------------------------------------------ */

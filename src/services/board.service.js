@@ -85,6 +85,10 @@ export async function computeRoomSummaries({ roomIds, floor, roomType, hotelId }
     const acDev = byExt('ac') || devs.find((d) => d.type === 'thermostat' || d.external_id?.includes('ac'));
     const tvDev = byExt('tv') || devs.find((d) => d.type === 'tv' || d.external_id?.includes('tv'));
     const fridgeDev = byExt('fridge') || devs.find((d) => d.external_id?.includes('fridge') || d.name?.toLowerCase().includes('fridge'));
+    const parlorLightDev = byExt('parlor_light');
+    const parlorAcDev = byExt('parlor_ac');
+    const parlorTvDev = byExt('parlor_tv');
+    const parlorFridgeDev = byExt('parlor_fridge');
 
     const bmeState = typeof bme?.state === 'string' ? JSON.parse(bme.state) : (bme?.state || {});
     const meterState = typeof meter?.state === 'string' ? JSON.parse(meter.state) : (meter?.state || {});
@@ -94,6 +98,10 @@ export async function computeRoomSummaries({ roomIds, floor, roomType, hotelId }
     const acState = typeof acDev?.state === 'string' ? JSON.parse(acDev.state) : (acDev?.state || {});
     const tvState = typeof tvDev?.state === 'string' ? JSON.parse(tvDev.state) : (tvDev?.state || {});
     const fridgeState = typeof fridgeDev?.state === 'string' ? JSON.parse(fridgeDev.state) : (fridgeDev?.state || {});
+    const parlorLightState = typeof parlorLightDev?.state === 'string' ? JSON.parse(parlorLightDev.state) : (parlorLightDev?.state || {});
+    const parlorAcState = typeof parlorAcDev?.state === 'string' ? JSON.parse(parlorAcDev.state) : (parlorAcDev?.state || {});
+    const parlorTvState = typeof parlorTvDev?.state === 'string' ? JSON.parse(parlorTvDev.state) : (parlorTvDev?.state || {});
+    const parlorFridgeState = typeof parlorFridgeDev?.state === 'string' ? JSON.parse(parlorFridgeDev.state) : (parlorFridgeDev?.state || {});
 
     const temp = bmeState.temperature != null ? Math.round(Number(bmeState.temperature)) : null;
     const humidity = bmeState.humidity != null ? Math.round(Number(bmeState.humidity)) : null;
@@ -200,6 +208,10 @@ export async function computeRoomSummaries({ roomIds, floor, roomType, hotelId }
         ac: isHubOnline ? (acState.power ?? acState.on ?? false) : false,
         tv: isHubOnline ? (tvState.power ?? tvState.on ?? false) : false,
         fridge: isHubOnline ? (fridgeState.on ?? false) : false,
+        parlor_light: isHubOnline ? (parlorLightState.on ?? false) : false,
+        parlor_ac: isHubOnline ? (parlorAcState.power ?? parlorAcState.on ?? false) : false,
+        parlor_tv: isHubOnline ? (parlorTvState.power ?? parlorTvState.on ?? false) : false,
+        parlor_fridge: isHubOnline ? (parlorFridgeState.on ?? false) : false,
       },
     };
   });

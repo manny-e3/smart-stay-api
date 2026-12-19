@@ -121,7 +121,7 @@ const applyDiscount = (rate, pct) => Math.round(rate * (1 - pct / 100) * 100) / 
 
 /** The catalog with prices taken from the hotel's room types where they are set. */
 export async function getCatalog(hotelId = null) {
-  const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(hotelId), Room.allRoomTypes(hotelId), paymentOptions()]);
+  const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(hotelId), Room.allRoomTypes(hotelId), paymentOptions(hotelId ?? 1)]);
   const priceMap = {};
   const discountMap = {};
   for (const rt of roomTypes) {

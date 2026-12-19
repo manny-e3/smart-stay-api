@@ -20,17 +20,21 @@ const recentCommands = new Map(); // `${room}:${relay}` -> time of the last comm
 
 const roomKey = (roomNumber) => String(roomNumber).replace(/Room\s*/i, '').trim();
 
-/** The hub's name for a relay: light | ac | tv | fridge. light1-4 are the old channel names. */
+/** The hub's name for a relay: light | ac | tv | fridge | parlor_light | parlor_ac | parlor_tv | parlor_fridge. */
 export function canonicalRelay(key) {
-  const k = String(key || '').toLowerCase().replace(/-/g, '');
+  const k = String(key || '').toLowerCase().replace(/-/g, '_');
   if (k === 'light' || k === 'light1') return 'light';
   if (k === 'ac' || k === 'light2') return 'ac';
   if (k === 'tv' || k === 'light3') return 'tv';
   if (k === 'fridge' || k === 'light4') return 'fridge';
+  if (k === 'parlor_light' || k === 'parlorlight') return 'parlor_light';
+  if (k === 'parlor_ac' || k === 'parlorac') return 'parlor_ac';
+  if (k === 'parlor_tv' || k === 'parlortv') return 'parlor_tv';
+  if (k === 'parlor_fridge' || k === 'parlorfridge') return 'parlor_fridge';
   return k;
 }
 
-export const RELAYS = ['light', 'ac', 'tv', 'fridge'];
+export const RELAYS = ['light', 'ac', 'tv', 'fridge', 'parlor_light', 'parlor_ac', 'parlor_tv', 'parlor_fridge'];
 
 export function isRelaySettling(roomNumber, relay) {
   const t = recentCommands.get(`${roomKey(roomNumber)}:${canonicalRelay(relay)}`);

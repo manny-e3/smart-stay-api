@@ -37,6 +37,10 @@ async function ensureRoomDevices(room, adapterId, deviceIp = null, trx = db) {
     { external_id: `ac-${roomNumber}`, type: 'thermostat', name: 'Air Conditioner', caps: { modes: ['cool', 'heat', 'auto', 'fan'] } },
     { external_id: `tv-${roomNumber}`, type: 'tv', name: 'Smart TV', caps: {} },
     { external_id: `fridge-${roomNumber}`, type: 'other', name: 'Minibar Fridge', caps: {} },
+    { external_id: `parlor_light-${roomNumber}`, type: 'light', name: 'Parlor Light', caps: { dimmable: false } },
+    { external_id: `parlor_ac-${roomNumber}`, type: 'thermostat', name: 'Parlor Air Conditioner', caps: { modes: ['cool', 'heat', 'auto', 'fan'] } },
+    { external_id: `parlor_tv-${roomNumber}`, type: 'tv', name: 'Parlor TV', caps: {} },
+    { external_id: `parlor_fridge-${roomNumber}`, type: 'other', name: 'Parlor Fridge', caps: {} },
     { external_id: `light-1-${roomNumber}`, type: 'light', name: 'Ceiling Light', caps: { dimmable: false } },
     { external_id: `light-2-${roomNumber}`, type: 'light', name: 'Bedside Light', caps: { dimmable: false } },
     { external_id: `light-3-${roomNumber}`, type: 'light', name: 'Desk Light', caps: { dimmable: false } },
@@ -362,6 +366,10 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
       { keys: ['ac', 'light2'], exts: [`ac-${room.number}`, `light-2-${room.number}`] },
       { keys: ['tv', 'light3'], exts: [`tv-${room.number}`, `light-3-${room.number}`] },
       { keys: ['fridge', 'light4'], exts: [`fridge-${room.number}`, `light-4-${room.number}`] },
+      { keys: ['parlor_light'], exts: [`parlor_light-${room.number}`] },
+      { keys: ['parlor_ac'], exts: [`parlor_ac-${room.number}`] },
+      { keys: ['parlor_tv'], exts: [`parlor_tv-${room.number}`] },
+      { keys: ['parlor_fridge'], exts: [`parlor_fridge-${room.number}`] },
     ];
 
     for (const { keys, exts } of relayMap) {

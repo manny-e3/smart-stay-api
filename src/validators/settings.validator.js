@@ -8,6 +8,9 @@ export const updateSettingsBody = z.record(z.string(), z.any());
 export const settingsSchema = z
   .object({
     hotel_name: z.string().trim().min(1).max(120),
+    hotel_logo_url: z.string().trim().max(500).nullable(),
+    primary_color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex color like #0B1F3A'),
+    accent_color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Use a 6-digit hex color like #FED255'),
     ac_min_temp: z.number().min(10).max(35),
     ac_max_temp: z.number().min(10).max(35),
     eco_enabled: z.boolean(),

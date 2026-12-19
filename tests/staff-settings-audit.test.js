@@ -41,7 +41,7 @@ describe('staff accounts', () => {
   });
 
   it('lets an admin demote another admin while one admin remains', async () => {
-    const [otherId] = await db('staff').insert({ name: 'Admin 2', email: 'admin2@test.local', role: 'admin', password_hash: 'x' });
+    const [otherId] = await db('staff').insert({ hotel_id: 1, name: 'Admin 2', email: 'admin2@test.local', role: 'admin', password_hash: 'x' });
     const admin = await as('admin');
     const res = await admin.patch(`/admin/staff/${otherId}`).send({ role: 'manager' });
     expect(res.status).toBe(200);

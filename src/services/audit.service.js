@@ -4,9 +4,10 @@ import * as AuditLog from '../models/auditLog.model.js';
  * Writes one audit entry. Call it inside the same transaction as the change it records.
  * actor: { type: 'staff' | 'guest' | 'system', id?: number }
  */
-export function recordAudit({ actor = { type: 'system' }, action, entityType, entityId = null, roomId = null, details = null, ip = null }, trx) {
+export function recordAudit({ actor = { type: 'system' }, hotelId = null, action, entityType, entityId = null, roomId = null, details = null, ip = null }, trx) {
   return AuditLog.insert(
     {
+      hotelId: hotelId ?? actor.hotelId ?? null,
       actorType: actor.type,
       staffId: actor.type === 'staff' ? actor.id : null,
       guestId: actor.type === 'guest' ? actor.id : null,

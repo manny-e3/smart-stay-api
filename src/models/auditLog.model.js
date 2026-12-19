@@ -2,8 +2,9 @@ import { db, paginate, json } from '../config/db.js';
 
 /** Table: audit_log. Append-only: rows are never updated or deleted. */
 
-export function insert({ actorType, staffId = null, guestId = null, action, entityType, entityId = null, roomId = null, details = null, ip = null }, trx = db) {
+export function insert({ hotelId = null, actorType, staffId = null, guestId = null, action, entityType, entityId = null, roomId = null, details = null, ip = null }, trx = db) {
   return trx('audit_log').insert({
+    hotel_id: hotelId,
     actor_type: actorType,
     staff_id: staffId,
     guest_id: guestId,
@@ -28,7 +29,7 @@ export function search(f) {
     .select('a.*', 's.name as staff_name', 's.email as staff_email', 'r.number as room_number', 'g.first_name as guest_first_name', 'g.last_name as guest_last_name')
     .orderBy('a.created_at', 'desc')
     .orderBy('a.id', 'desc');
-  if (f.hotelId != null) q.where('a.hotel_id', f.hotelId);
+  if (f.hotelId != null) q.where((w) => w.where('a.hotel_id', f.hotelId).orWhere('s.hotel_id', f.hotelId));
   if (f.staffId) q.where('a.staff_id', f.staffId);
   if (f.actorType) q.where('a.actor_type', f.actorType);
   if (f.action) f.action.endsWith('.') ? q.where('a.action', 'like', `${f.action}%`) : q.where('a.action', f.action);

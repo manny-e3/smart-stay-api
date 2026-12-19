@@ -107,9 +107,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType, hotelId }
     const humidity = bmeState.humidity != null ? Math.round(Number(bmeState.humidity)) : null;
     const pressure = bmeState.pressure != null ? Math.round(Number(bmeState.pressure)) : null;
     const smokeValue = mqState.smokeValue != null ? Number(mqState.smokeValue) : null;
-    const iaq = bmeState.airQuality || (
-      smokeValue != null ? (smokeValue > 1500 ? 'Poor' : smokeValue > 900 ? 'Moderate' : 'Good') : null
-    );
+    const iaq = bme?.online ? (bmeState.airQuality ?? null) : null;
     const energy24h = meterState.energy != null ? Number((meterState.energy / 1000).toFixed(1)) : null;
     const power = meterState.power != null ? Number(meterState.power) : null;
     const voltage = meterState.voltage != null ? Number(meterState.voltage) : null;

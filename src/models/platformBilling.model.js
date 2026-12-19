@@ -99,6 +99,14 @@ export function findTransactionById(id, trx = db) {
     .first('pt.*', 'h.name as hotel_name', 'h.code as hotel_code', 'sp.name as plan_name');
 }
 
+export function findTransactionByReference(reference, trx = db) {
+  return trx('platform_transactions').where({ reference }).first();
+}
+
+export function updateTransaction(id, fields, trx = db) {
+  return trx('platform_transactions').where({ id }).update(fields);
+}
+
 /* ---- platform_payment_gateways --------------------------------------------- */
 
 export function listGateways() {

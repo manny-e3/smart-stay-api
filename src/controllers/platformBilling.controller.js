@@ -40,3 +40,18 @@ export async function updateGateway(req, res) {
   const data = await billing.updateGateway(req.valid.params.provider, req.valid.body, req.staff, req.ip);
   res.json({ success: true, data });
 }
+
+export async function mySubscription(req, res) {
+  const data = await billing.getHotelSubscriptionSummary(req.hotelId);
+  res.json({ success: true, data });
+}
+
+export async function startCheckout(req, res) {
+  const data = await billing.startHotelSubscriptionCheckout(req.hotelId, req.body, req.staff);
+  res.json({ success: true, data });
+}
+
+export async function verifyCheckout(req, res) {
+  const data = await billing.verifyHotelSubscriptionPayment(req.hotelId, req.body.reference);
+  res.json({ success: true, data });
+}

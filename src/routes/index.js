@@ -32,6 +32,7 @@ import aiRoutes from './ai.routes.js';
 import paymentsRoutes from './payments.routes.js';
 import roomServiceRoutes from './roomService.routes.js';
 import platformRoutes from './platform.routes.js';
+import * as billingCtrl from '../controllers/platformBilling.controller.js';
 
 export function buildRoutes() {
   const root = Router();
@@ -57,7 +58,12 @@ export function buildRoutes() {
   root.use('/integrations', integrationsRoutes);
 
   const admin = Router();
-  admin.use(authenticate, requireActiveSubscription);
+  admin.use(authenticate);
+  // Hotel self-service subscription & payment routes stay accessible even when trial/subscription is expired
+  admin.get('/subscription', billingCtrl.mySubscription);
+  admin.post('/subscription/checkout', billingCtrl.startCheckout);
+  admin.post('/subscription/verify', billingCtrl.verifyCheckout);
+  admin.use(requireActiveSubscription);
   admin.use('/staff', staffRoutes);
   admin.use('/rooms', roomsRoutes);
   admin.use('/requests', requestsRoutes);

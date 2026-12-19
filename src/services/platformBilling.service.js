@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import { transaction } from '../config/db.js';
 import * as Billing from '../models/platformBilling.model.js';
 import * as Hotel from '../models/hotel.model.js';
-import { PROVIDERS, PROVIDER_IDS } from '../integrations/payments/index.js';
+import { PROVIDERS, PROVIDER_IDS, providerFor } from '../integrations/payments/index.js';
+import { getHotelPlan } from '../config/planFeatures.js';
 import { encrypt, decrypt } from '../utils/crypto.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { recordAudit } from './audit.service.js';
@@ -294,4 +295,128 @@ export async function updateGateway(provider, { enabled, publicKey, secretKey, w
 
   const all = await listGateways();
   return all.find((g) => g.provider === provider);
+}
+
+/* ---- Hotel Self-Service Subscription & Checkout ---------------------------- */
+
+export async function getHotelSubscriptionSummary(hotelId) {
+  const [current, plans, gateways] = await Promise.all([
+    getHotelPlan(hotelId),
+    listPlans(),
+    listGateways(),
+  ]);
+  const isExpired = Boolean(
+    current &&
+      (current.status === 'canceled' ||
+        ((current.status === 'trialing' || current.status === 'past_due') &&
+          current.periodEnd &&
+          new Date(current.periodEnd) < new Date())),
+  );
+  return {
+    subscription: current ? { ...current, isExpired } : null,
+    plans: plans.filter((p) => p.isActive),
+    gateways: gateways.filter((g) => g.enabled).map((g) => ({ provider: g.provider, label: g.label })),
+  };
+}
+
+export async function startHotelSubscriptionCheckout(hotelId, { planId, billingCycle = 'monthly', provider, returnUrl }, staff) {
+  const hotel = await Hotel.findById(hotelId);
+  if (!hotel) throw notFound('Hotel');
+  const plan = await Billing.findPlanById(planId);
+  if (!plan || !plan.is_active) throw notFound('Subscription plan');
+
+  const gwRow = await Billing.findGateway(provider);
+  const secretKey = gwRow?.secret_key_enc ? safeDecrypt(gwRow.secret_key_enc) : '';
+  if (!gwRow?.enabled || !gwRow.public_key || !secretKey) {
+    throw badRequest(`${provider} is not configured by the platform administrator yet.`);
+  }
+
+  const impl = providerFor(provider);
+  if (!impl) throw badRequest('Unsupported payment provider');
+
+  const multiplier = billingCycle === 'yearly' ? 12 : 1;
+  const amount = Number(plan.price_monthly) * multiplier;
+  const amountMinor = Math.round(amount * 100);
+  const reference = `SUB-${hotelId}-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+  const sub = await Billing.findSubscriptionByHotel(hotelId);
+
+  await Billing.createTransaction({
+    hotel_id: hotelId,
+    subscription_id: sub?.id ?? null,
+    plan_id: plan.id,
+    provider,
+    reference,
+    amount,
+    currency: plan.currency,
+    status: 'pending',
+    notes: `${plan.name} (${billingCycle}) checkout`,
+  });
+
+  const checkout = await impl.initialize(
+    { publicKey: gwRow.public_key, secretKey },
+    {
+      reference,
+      amountMinor,
+      currency: plan.currency,
+      email: hotel.contact_email || staff.email,
+      callbackUrl: returnUrl,
+      metadata: { hotelId, planId: plan.id, billingCycle },
+    },
+  );
+
+  return {
+    reference,
+    provider,
+    amount,
+    currency: plan.currency,
+    authorizationUrl: checkout.authorizationUrl,
+  };
+}
+
+export async function verifyHotelSubscriptionPayment(hotelId, reference) {
+  const tx = await Billing.findTransactionByReference(reference);
+  if (!tx || tx.hotel_id !== hotelId) throw notFound('Transaction');
+  if (tx.status === 'paid') {
+    return { status: 'paid', subscription: await getHotelPlan(hotelId) };
+  }
+
+  const gwRow = await Billing.findGateway(tx.provider);
+  const secretKey = gwRow?.secret_key_enc ? safeDecrypt(gwRow.secret_key_enc) : '';
+  const impl = providerFor(tx.provider);
+  if (!impl || !secretKey) throw badRequest('Payment gateway is not configured');
+
+  const result = await impl.verify({ publicKey: gwRow.public_key, secretKey }, reference);
+  if (result.status !== 'success') {
+    if (result.status === 'failed') await Billing.updateTransaction(tx.id, { status: 'failed' });
+    return { status: result.status };
+  }
+
+  const sub = await Billing.findSubscriptionByHotel(hotelId);
+  const targetPlanId = tx.plan_id ?? sub?.plan_id;
+  const plan = targetPlanId ? await Billing.findPlanById(targetPlanId) : null;
+  const cycle = tx.notes?.includes('yearly') ? 'yearly' : sub?.billing_cycle || 'monthly';
+  const days = cycle === 'yearly' ? 365 : 30;
+  const now = new Date();
+
+  await transaction(async (trx) => {
+    await Billing.updateTransaction(tx.id, { status: 'paid', paid_at: now }, trx);
+    if (targetPlanId) {
+      await Billing.upsertSubscription(
+        hotelId,
+        {
+          plan_id: targetPlanId,
+          status: 'active',
+          billing_cycle: cycle,
+          amount: tx.amount,
+          currency: tx.currency,
+          current_period_start: now,
+          current_period_end: new Date(now.getTime() + days * 86_400_000),
+        },
+        trx,
+      );
+    }
+    if (plan) await Hotel.update(hotelId, { plan: plan.code }, trx);
+  });
+
+  return { status: 'paid', subscription: await getHotelPlan(hotelId) };
 }

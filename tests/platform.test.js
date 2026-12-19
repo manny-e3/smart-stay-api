@@ -149,4 +149,53 @@ describe('Platform & Multi-Tenant Hotels', () => {
     expect(gwRes.body.data.enabled).toBe(true);
     expect(gwRes.body.data.secretKeySet).toBe(true);
   });
+
+  it('enforces max_rooms, max_staff, and Pro/Enterprise feature gating by hotel plan', async () => {
+    const superToken = await tokenFor('super_admin');
+    const stdPlan = await api()
+      .post('/platform/plans')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ code: 'standard', name: 'Standard', priceMonthly: 50000, maxRooms: 1, maxStaff: 1, features: [] });
+    expect(stdPlan.status).toBe(201);
+
+    const onboard = await api()
+      .post('/platform/hotels')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({
+        name: 'Tiny Inn',
+        plan: 'standard',
+        admin: { name: 'Tiny Admin', email: 'tiny@inn.test', password: 'TinyPassword123' },
+      });
+    expect(onboard.status).toBe(201);
+
+    const loginRes = await api().post('/staff/login').send({ email: 'tiny@inn.test', password: 'TinyPassword123' });
+    expect(loginRes.status).toBe(200);
+    expect(loginRes.body.data.staff.hotelPlan.code).toBe('standard');
+    const tinyToken = loginRes.body.data.accessToken;
+
+    // Room limit (1 allowed)
+    const r1 = await api().post('/admin/rooms').set('Authorization', `Bearer ${tinyToken}`).send({ number: '101', floor: 1 });
+    expect(r1.status).toBe(201);
+    const r2 = await api().post('/admin/rooms').set('Authorization', `Bearer ${tinyToken}`).send({ number: '102', floor: 1 });
+    expect(r2.status).toBe(403);
+    expect(r2.body.code).toBe('PLAN_LIMIT_REACHED');
+
+    // Staff limit (1 admin already exists)
+    const s2 = await api()
+      .post('/admin/staff')
+      .set('Authorization', `Bearer ${tinyToken}`)
+      .send({ name: 'Extra', email: 'extra@inn.test', role: 'service', password: 'ExtraPassword123' });
+    expect(s2.status).toBe(403);
+    expect(s2.body.code).toBe('PLAN_LIMIT_REACHED');
+
+    // Pro feature blocked on Standard
+    const invBlocked = await api().get('/admin/inventory/items').set('Authorization', `Bearer ${tinyToken}`);
+    expect(invBlocked.status).toBe(403);
+    expect(invBlocked.body.code).toBe('PLAN_UPGRADE_REQUIRED');
+
+    // Enterprise feature blocked on Standard
+    const binBlocked = await api().get('/admin/dustbins').set('Authorization', `Bearer ${tinyToken}`);
+    expect(binBlocked.status).toBe(403);
+    expect(binBlocked.body.code).toBe('PLAN_UPGRADE_REQUIRED');
+  });
 });

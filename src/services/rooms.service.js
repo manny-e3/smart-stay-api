@@ -6,6 +6,7 @@ import { recordAudit } from './audit.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { bus, EVENTS } from '../realtime/eventBus.js';
 import { savePublicPhoto } from './uploads.service.js';
+import { assertRoomLimit } from '../config/planFeatures.js';
 
 /** Adding, editing and removing rooms and the devices in them (one room at a time). */
 
@@ -50,6 +51,8 @@ export async function createRoom(input, actor) {
     const floor = await Room.findOrCreateFloor(floorNumber, trx, hotelId);
     const type = roomType ? await Room.findOrCreateRoomType(roomType, trx, hotelId) : null;
     const existing = await Room.findByNumber(number, trx, hotelId);
+
+    if (!existing) await assertRoomLimit(hotelId, trx);
 
     if (existing) {
       if (existing.is_active) throw conflict(`Room ${number} already exists`);

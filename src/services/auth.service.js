@@ -9,6 +9,7 @@ import { AppError, unauthorized, badRequest } from '../utils/errors.js';
 import { sha256 } from '../utils/crypto.js';
 import { generateSecret, verifyCode, otpauthUrl } from '../utils/totp.js';
 import { sendEmail } from './notification.service.js';
+import { getHotelPlan } from '../config/planFeatures.js';
 
 /** Staff sign-in, sessions, passwords, one-time codes and browser push subscriptions. */
 
@@ -115,7 +116,7 @@ export async function login({ email, password, otp }, meta) {
     await Staff.update(staff.id, { failed_attempts: 0, locked_until: null, last_login_at: new Date() }, trx);
     const tokens = await createSession(staff, meta, trx);
     await recordAudit({ actor: { type: 'staff', id: staff.id }, action: 'auth.login', entityType: 'staff', entityId: staff.id, ip: meta.ip }, trx);
-    return { ...tokens, staff: publicStaff(staff) };
+    return { ...tokens, staff: { ...publicStaff(staff), hotelPlan: await getHotelPlan(staff.hotel_id) } };
   });
 }
 
@@ -150,7 +151,7 @@ export async function refresh(refreshToken, meta) {
   return transaction(async (trx) => {
     await Staff.revokeSession(session.session_id, trx);
     const tokens = await createSession(session, meta, trx);
-    return { ...tokens, staff: publicStaff(session) };
+    return { ...tokens, staff: { ...publicStaff(session), hotelPlan: await getHotelPlan(session.hotel_id) } };
   });
 }
 

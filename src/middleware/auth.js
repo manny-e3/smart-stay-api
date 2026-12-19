@@ -1,5 +1,7 @@
 import { unauthorized, forbidden } from '../utils/errors.js';
 import { can } from '../config/permissions.js';
+import { getHotelPlan, planAllowsFeature } from '../config/planFeatures.js';
+import { AppError } from '../utils/errors.js';
 import { resolveAccessToken } from '../services/auth.service.js';
 import { resolveGuestToken } from '../services/guestAuth.service.js';
 
@@ -32,6 +34,24 @@ export const authorize = (permission) => (req, res, next) => {
     return next();
   }
   if (!can(req.staff.role, permission)) throw forbidden();
+  next();
+};
+
+/** Enforces that the active hotel's subscription plan includes `feature`. */
+export const requirePlanFeature = (feature) => async (req, res, next) => {
+  if (!req.hotelId) return next();
+  const plan = await getHotelPlan(req.hotelId);
+  if (!plan) return next();
+  if (plan.status === 'canceled') {
+    throw new AppError(403, 'Hotel subscription is canceled. Renew to continue.', 'SUBSCRIPTION_INACTIVE');
+  }
+  if (!planAllowsFeature(plan.code, feature)) {
+    throw new AppError(
+      403,
+      `The ${feature.replace('_', ' ')} module requires a higher subscription plan (current: ${plan.name}).`,
+      'PLAN_UPGRADE_REQUIRED',
+    );
+  }
   next();
 };
 

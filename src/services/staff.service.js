@@ -4,6 +4,7 @@ import { recordAudit } from './audit.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
 import { disconnectStaff } from '../realtime/socket.js';
 import { hashPassword, isStrongPassword, PASSWORD_RULES, publicStaff } from './auth.service.js';
+import { assertStaffLimit } from '../config/planFeatures.js';
 
 /** Staff accounts managed by admins. */
 
@@ -24,7 +25,9 @@ export async function createStaff({ name, email, role, password }, actor) {
   if (await Staff.findByEmail(email)) throw conflict('A staff account with this email already exists');
   const passwordHash = await hashPassword(password);
   return transaction(async (trx) => {
-    const id = await Staff.create({ hotel_id: actor.hotelId ?? 1, name, email: email.toLowerCase(), role, password_hash: passwordHash }, trx);
+    const hotelId = actor.hotelId ?? 1;
+    await assertStaffLimit(hotelId, trx);
+    const id = await Staff.create({ hotel_id: hotelId, name, email: email.toLowerCase(), role, password_hash: passwordHash }, trx);
     await recordAudit({ actor: { type: 'staff', id: actor.id }, action: 'staff.create', entityType: 'staff', entityId: id, details: { name, email, role }, ip: actor.ip }, trx);
     return publicStaff(await Staff.findById(id, trx));
   });

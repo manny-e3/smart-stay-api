@@ -3,17 +3,17 @@ import * as boardService from '../services/board.service.js';
 import * as roomsService from '../services/rooms.service.js';
 import * as roomRatesService from '../services/roomRates.service.js';
 
-const actor = (req) => ({ id: req.staff.id, ip: req.ip });
+const actor = (req) => ({ id: req.staff.id, hotelId: req.hotelId ?? null, ip: req.ip });
 
 /** GET /admin/rooms/board */
 export async function board(req, res) {
-  res.json({ success: true, data: await boardService.getBoard(req.valid.query) });
+  res.json({ success: true, data: await boardService.getBoard({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/rooms/:id. Guest contact details only for roles that manage stays. */
 export async function detail(req, res) {
   const includeContact = can(req.staff.role, 'stays:read');
-  res.json({ success: true, data: await boardService.getRoomDetail(req.valid.params.id, { includeContact }) });
+  res.json({ success: true, data: await boardService.getRoomDetail(req.valid.params.id, { includeContact, hotelId: req.hotelId ?? null }) });
 }
 
 /** POST /admin/rooms */

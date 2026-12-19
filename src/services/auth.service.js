@@ -22,6 +22,7 @@ const DUMMY_HASH = bcrypt.hashSync('not-a-real-password-0', 12);
 /** The staff fields that are safe to send to the dashboard. */
 export const publicStaff = (s) => ({
   id: s.id,
+  hotelId: s.hotel_id ?? null,
   name: s.name,
   email: s.email,
   role: s.role,
@@ -34,7 +35,7 @@ export const publicStaff = (s) => ({
 /* ---- Access tokens ------------------------------------------------------------ */
 
 export function signAccessToken(staff, sessionId) {
-  return jwt.sign({ sub: staff.id, role: staff.role, sid: sessionId }, env.auth.accessSecret, {
+  return jwt.sign({ sub: staff.id, role: staff.role, hid: staff.hotel_id ?? null, sid: sessionId }, env.auth.accessSecret, {
     expiresIn: `${env.auth.accessMinutes}m`,
     audience: 'staff',
   });
@@ -54,7 +55,10 @@ export async function resolveAccessToken(token) {
   }
   const row = await Staff.findLiveSession(payload.sid, payload.sub);
   if (!row) throw unauthorized('Session is no longer valid', 'SESSION_INVALID');
-  return { id: row.id, name: row.name, email: row.email, role: row.role, sessionId: row.session_id };
+  if (row.hotel_id != null && row.hotel_status === 'suspended') {
+    throw new AppError(403, 'This hotel account has been suspended', 'HOTEL_SUSPENDED');
+  }
+  return { id: row.id, hotelId: row.hotel_id ?? null, name: row.name, email: row.email, role: row.role, sessionId: row.session_id };
 }
 
 async function createSession(staff, meta, trx) {

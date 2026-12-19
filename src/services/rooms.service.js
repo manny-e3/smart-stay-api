@@ -45,10 +45,11 @@ export async function createRoom(input, actor) {
   const imageUrl = input.imageUrl || (input.images?.length ? input.images[0] : null);
   const images = Array.isArray(input.images) ? input.images : input.imageUrl ? [input.imageUrl] : [];
 
+  const hotelId = actor.hotelId ?? 1;
   return transaction(async (trx) => {
-    const floor = await Room.findOrCreateFloor(floorNumber, trx);
-    const type = roomType ? await Room.findOrCreateRoomType(roomType, trx) : null;
-    const existing = await Room.findByNumber(number, trx);
+    const floor = await Room.findOrCreateFloor(floorNumber, trx, hotelId);
+    const type = roomType ? await Room.findOrCreateRoomType(roomType, trx, hotelId) : null;
+    const existing = await Room.findByNumber(number, trx, hotelId);
 
     if (existing) {
       if (existing.is_active) throw conflict(`Room ${number} already exists`);
@@ -61,6 +62,7 @@ export async function createRoom(input, actor) {
     // Without its own price, a room uses its room type's price.
     const id = await Room.create(
       {
+        hotel_id: hotelId,
         number,
         floor_id: floor.id,
         room_type_id: type?.id ?? null,
@@ -82,7 +84,7 @@ export async function createRoom(input, actor) {
 /** Edits a room. When `devices` is sent, it becomes the room's device list. */
 export async function updateRoom(id, input, actor) {
   const room = await Room.findById(id);
-  if (!room) throw notFound('Room');
+  if (!room || (actor.hotelId != null && room.hotel_id !== actor.hotelId)) throw notFound('Room');
 
   return transaction(async (trx) => {
     const updates = {};
@@ -91,14 +93,14 @@ export async function updateRoom(id, input, actor) {
     if (input.number !== undefined) {
       const number = String(input.number).trim();
       if (number !== room.number) {
-        if (await Room.findByNumberExcept(number, id, trx)) throw conflict(`Room number ${number} is already in use`);
+        if (await Room.findByNumberExcept(number, id, trx, room.hotel_id)) throw conflict(`Room number ${number} is already in use`);
         updates.number = number;
         auditDetails.number = number;
       }
     }
     if (input.floor !== undefined) {
       const floorNumber = Number(input.floor);
-      updates.floor_id = (await Room.findOrCreateFloor(floorNumber, trx)).id;
+      updates.floor_id = (await Room.findOrCreateFloor(floorNumber, trx, room.hotel_id)).id;
       auditDetails.floor = floorNumber;
     }
     if (input.roomType !== undefined) {
@@ -107,7 +109,7 @@ export async function updateRoom(id, input, actor) {
         auditDetails.roomType = null;
       } else {
         const typeName = String(input.roomType).trim();
-        updates.room_type_id = (await Room.findOrCreateRoomType(typeName, trx)).id;
+        updates.room_type_id = (await Room.findOrCreateRoomType(typeName, trx, room.hotel_id)).id;
         auditDetails.roomType = typeName;
       }
     }
@@ -165,7 +167,7 @@ export async function updateRoom(id, input, actor) {
 /** Deletes a room; one with history (stays, requests, alerts, audit) is deactivated instead. */
 export async function deleteRoom(id, actor) {
   const room = await Room.findById(id);
-  if (!room) throw notFound('Room');
+  if (!room || (actor.hotelId != null && room.hotel_id !== actor.hotelId)) throw notFound('Room');
 
   return transaction(async (trx) => {
     if (await Stay.findCheckedInForRoom(id, trx)) {
@@ -191,7 +193,7 @@ export async function getRoomDevicesList(roomId) {
 
 export async function addDeviceToRoom(roomId, input, actor) {
   const room = await Room.findById(roomId);
-  if (!room) throw notFound('Room');
+  if (!room || (actor.hotelId != null && room.hotel_id !== actor.hotelId)) throw notFound('Room');
 
   const adapterId = input.adapterId || (await Device.firstEnabledAdapter())?.id || 1;
   const name = (input.name || input.type).trim();

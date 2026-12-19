@@ -14,13 +14,17 @@ export function findActive(id, trx = db) {
   return trx('rooms').where({ id, is_active: true }).first();
 }
 
-export function findByNumber(number, trx = db) {
-  return trx('rooms').where({ number }).first();
+export function findByNumber(number, trx = db, hotelId = null) {
+  const q = trx('rooms').where({ number });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q.first();
 }
 
 /** Another room already using this number. */
-export function findByNumberExcept(number, excludeId, trx = db) {
-  return trx('rooms').where({ number }).whereNot({ id: excludeId }).first();
+export function findByNumberExcept(number, excludeId, trx = db, hotelId = null) {
+  const q = trx('rooms').where({ number }).whereNot({ id: excludeId });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q.first();
 }
 
 /** Room by PMS room code, or by number. */
@@ -69,8 +73,10 @@ export async function countAll() {
   return Number(row.n);
 }
 
-export async function countActive() {
-  const row = await db('rooms').where({ is_active: true }).count({ n: '*' }).first();
+export async function countActive(hotelId = null) {
+  const q = db('rooms').where({ is_active: true });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  const row = await q.count({ n: '*' }).first();
   return Number(row.n);
 }
 
@@ -84,15 +90,16 @@ export async function hasHistory(id, trx = db) {
  * Active rooms with floor, type, price, DND and cleaning flags, for the board.
  * Optional filters: roomIds, floor (numbers), roomType (names).
  */
-export function listForBoard({ roomIds, floor, roomType } = {}) {
+export function listForBoard({ roomIds, floor, roomType, hotelId } = {}) {
   const q = db('rooms as r')
     .join('floors as f', 'f.id', 'r.floor_id')
     .leftJoin('room_types as t', 't.id', 'r.room_type_id')
     .where('r.is_active', true)
     .select(
-      'r.id', 'r.number', 'r.base_price', 't.base_price as type_base_price', 'r.dnd', 'r.dnd_updated_at', 'r.cleaning_requested', 'r.cleaning_requested_at',
+      'r.id', 'r.hotel_id', 'r.number', 'r.base_price', 't.base_price as type_base_price', 'r.dnd', 'r.dnd_updated_at', 'r.cleaning_requested', 'r.cleaning_requested_at',
       'r.image_url as imageUrl', 'r.images', 'f.id as floor_id', 'f.number as floor_number', 'f.name as floor_name', 't.id as type_id', 't.name as type_name',
     );
+  if (hotelId != null) q.where('r.hotel_id', hotelId);
   if (roomIds) q.whereIn('r.id', roomIds);
   if (floor?.length) q.whereIn('f.number', floor);
   if (roomType?.length) q.whereIn('t.name', roomType);
@@ -131,8 +138,8 @@ export function listActiveWithType(roomType) {
 }
 
 /** Active rooms of a room type (by id), or whose type name looks like typeNameLike (guest bookings). */
-export function listActiveForBooking({ roomTypeId, typeNameLike }) {
-  return db('rooms as r')
+export function listActiveForBooking({ roomTypeId, typeNameLike, hotelId = null }) {
+  const q = db('rooms as r')
     .leftJoin('room_types as rt', 'rt.id', 'r.room_type_id')
     .leftJoin('floors as f', 'f.id', 'r.floor_id')
     .where('r.is_active', true)
@@ -142,11 +149,15 @@ export function listActiveForBooking({ roomTypeId, typeNameLike }) {
     })
     .select('r.id', 'r.number', 'f.number as floor')
     .orderBy('r.number');
+  if (hotelId != null) q.where('r.hotel_id', hotelId);
+  return q;
 }
 
 /** Every active room with its floor number, by room number (guest bookings fallback). */
-export function listActiveWithFloor() {
-  return db('rooms as r').leftJoin('floors as f', 'f.id', 'r.floor_id').where({ 'r.is_active': true }).orderBy('r.number').select('r.id', 'r.number', 'f.number as floor');
+export function listActiveWithFloor(hotelId = null) {
+  const q = db('rooms as r').leftJoin('floors as f', 'f.id', 'r.floor_id').where({ 'r.is_active': true }).orderBy('r.number').select('r.id', 'r.number', 'f.number as floor');
+  if (hotelId != null) q.where('r.hotel_id', hotelId);
+  return q;
 }
 
 /**
@@ -162,8 +173,8 @@ export function listForTarget(target) {
 }
 
 /** Creates or updates a room by its number (mapping import). */
-export function upsertByNumber({ number, floorId, roomTypeId, isActive }, trx) {
-  return trx('rooms').insert({ number, floor_id: floorId, room_type_id: roomTypeId, is_active: isActive }).onConflict('number').merge(['floor_id', 'room_type_id', 'is_active']);
+export function upsertByNumber({ hotelId = 1, number, floorId, roomTypeId, isActive }, trx) {
+  return trx('rooms').insert({ hotel_id: hotelId, number, floor_id: floorId, room_type_id: roomTypeId, is_active: isActive }).onConflict(['hotel_id', 'number']).merge(['floor_id', 'room_type_id', 'is_active']);
 }
 
 /** Deactivates active rooms whose number is not in the list. Returns how many. */
@@ -182,15 +193,15 @@ export function listFloors() {
 }
 
 /** The floor with this number, created as "Floor N" when it does not exist yet. */
-export async function findOrCreateFloor(number, trx = db) {
-  const floor = await trx('floors').where({ number }).first();
+export async function findOrCreateFloor(number, trx = db, hotelId = 1) {
+  const floor = await trx('floors').where({ hotel_id: hotelId, number }).first();
   if (floor) return floor;
-  const [id] = await trx('floors').insert({ number, name: `Floor ${number}` });
-  return { id, number };
+  const [id] = await trx('floors').insert({ hotel_id: hotelId, number, name: `Floor ${number}` });
+  return { id, hotel_id: hotelId, number };
 }
 
-export function upsertFloor(number, name, trx) {
-  return trx('floors').insert({ number, name: name ?? null }).onConflict('number').merge(['name']);
+export function upsertFloor(number, name, trx, hotelId = 1) {
+  return trx('floors').insert({ hotel_id: hotelId, number, name: name ?? null }).onConflict(['hotel_id', 'number']).merge(['name']);
 }
 
 export async function floorIdsByNumber(trx = db) {
@@ -208,8 +219,10 @@ export function listRoomTypes() {
   return db('room_types').orderBy('name');
 }
 
-export function allRoomTypes() {
-  return db('room_types').select('*');
+export function allRoomTypes(hotelId = null) {
+  const q = db('room_types').select('*');
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q;
 }
 
 export function findRoomType(name, trx = db) {
@@ -225,15 +238,15 @@ export function roomTypeNames(trx = db) {
 }
 
 /** The room type with this name, created when it does not exist yet. */
-export async function findOrCreateRoomType(name, trx = db) {
-  const type = await trx('room_types').where({ name }).first();
+export async function findOrCreateRoomType(name, trx = db, hotelId = 1) {
+  const type = await trx('room_types').where({ hotel_id: hotelId, name }).first();
   if (type) return type;
-  const [id] = await trx('room_types').insert({ name });
-  return { id, name };
+  const [id] = await trx('room_types').insert({ hotel_id: hotelId, name });
+  return { id, hotel_id: hotelId, name };
 }
 
-export function insertRoomTypeIfMissing(name, trx) {
-  return trx('room_types').insert({ name }).onConflict('name').ignore();
+export function insertRoomTypeIfMissing(name, trx, hotelId = 1) {
+  return trx('room_types').insert({ hotel_id: hotelId, name }).onConflict(['hotel_id', 'name']).ignore();
 }
 
 export async function roomTypeIdsByName(trx = db) {

@@ -226,17 +226,10 @@ export async function processTelemetry(body) {
   return applyTelemetry(room, body);
 }
 
-/** The room a hub reports for: by room number, room id, or the hub id linked to the room's devices. */
+/** The room a hub reports for: by its unique deviceId first (safe across hotels), then room number/id. */
 async function resolveHubRoom(roomNumber, deviceId) {
-  const cleanNum = roomNumber ? String(roomNumber).replace(/Room\s*/i, '').trim() : null;
-  let room = cleanNum ? await Room.findByNumber(cleanNum) : null;
-  if (!room && cleanNum && !isNaN(Number(cleanNum))) {
-    room = await Room.findById(Number(cleanNum));
-  }
-  if (!room && roomNumber) {
-    room = await Room.findByNumber(roomNumber);
-  }
-  if (!room && deviceId) {
+  let room = null;
+  if (deviceId) {
     const aliases = hubIdAliases(deviceId); // also finds rooms linked as "smartstay-<hex>"
     const dev = await db('devices')
       .whereRaw(
@@ -248,6 +241,14 @@ async function resolveHubRoom(roomNumber, deviceId) {
     if (dev?.room_id) {
       room = await Room.findById(dev.room_id);
     }
+  }
+  const cleanNum = roomNumber ? String(roomNumber).replace(/Room\s*/i, '').trim() : null;
+  if (!room && cleanNum) room = await Room.findByNumber(cleanNum);
+  if (!room && cleanNum && !isNaN(Number(cleanNum))) {
+    room = await Room.findById(Number(cleanNum));
+  }
+  if (!room && roomNumber) {
+    room = await Room.findByNumber(roomNumber);
   }
   if (!room) {
     throw notFound(`Room ${roomNumber || deviceId}`);

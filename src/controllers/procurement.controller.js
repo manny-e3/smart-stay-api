@@ -4,7 +4,7 @@ const staffId = (req) => req.staff?.id;
 
 /** GET /admin/procurement/vendors */
 export async function listVendors(req, res) {
-  res.json({ success: true, data: await procurementService.listVendors() });
+  res.json({ success: true, data: await procurementService.listVendors(req.hotelId ?? null) });
 }
 
 /** POST /admin/procurement/vendors */
@@ -14,7 +14,7 @@ export async function createVendor(req, res) {
 
 /** GET /admin/procurement/orders?status= */
 export async function listOrders(req, res) {
-  res.json({ success: true, data: await procurementService.listOrders(req.query) });
+  res.json({ success: true, data: await procurementService.listOrders({ ...req.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** POST /admin/procurement/orders */

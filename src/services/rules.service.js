@@ -67,15 +67,15 @@ export async function listRules(filters) {
   return (await Rule.list(filters)).map(toRule);
 }
 
-export async function getRule(id) {
+export async function getRule(id, hotelId = null) {
   const r = await Rule.findById(id);
-  if (!r) throw notFound('Rule');
+  if (!r || (hotelId != null && r.hotel_id !== hotelId)) throw notFound('Rule');
   const runs = await Rule.recentRuns(id);
   return { ...toRule(r), recentRuns: runs.map(toRun) };
 }
 
-export async function listRuns(ruleId, paging) {
-  await getRule(ruleId);
+export async function listRuns(ruleId, paging, hotelId = null) {
+  await getRule(ruleId, hotelId);
   const result = await Rule.listRuns(ruleId, paging);
   return { ...result, items: result.items.map(toRun) };
 }
@@ -83,6 +83,7 @@ export async function listRuns(ruleId, paging) {
 export async function createRule(input, actor) {
   await checkSetpoints(input.actions);
   const id = await Rule.create({
+    hotel_id: actor.hotelId ?? 1,
     name: input.name, type: input.type, is_enabled: input.isEnabled, cron: input.type === 'schedule' ? input.cron : null,
     target: input.target, conditions: input.conditions, actions: input.actions, created_by: actor.id,
   });
@@ -92,7 +93,7 @@ export async function createRule(input, actor) {
 
 export async function updateRule(id, patch, actor) {
   const current = await Rule.findById(id);
-  if (!current) throw notFound('Rule');
+  if (!current || (actor.hotelId != null && current.hotel_id !== actor.hotelId)) throw notFound('Rule');
   const merged = {
     name: current.name, type: current.type, isEnabled: Boolean(current.is_enabled), cron: current.cron ?? undefined,
     target: current.target, conditions: current.conditions || {}, actions: current.actions, ...patch,

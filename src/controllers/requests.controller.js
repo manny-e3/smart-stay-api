@@ -1,10 +1,10 @@
 import * as requestsService from '../services/requests.service.js';
 
-const actor = (req) => ({ id: req.staff.id, ip: req.ip });
+const actor = (req) => ({ id: req.staff.id, hotelId: req.hotelId ?? null, ip: req.ip });
 
 /** GET /admin/requests. assignedTo=me means the signed-in staff member. */
 export async function list(req, res) {
-  const query = { ...req.valid.query };
+  const query = { ...req.valid.query, hotelId: req.hotelId ?? null };
   if (query.assignedTo === 'me') query.assignedTo = req.staff.id;
   res.json({ success: true, data: await requestsService.listRequests(query) });
 }

@@ -85,8 +85,10 @@ export async function occupiedRoomIds(roomIds) {
   return new Set(rows.map((r) => r.room_id));
 }
 
-export async function countCheckedIn() {
-  const row = await db('stays').where({ status: 'checked_in' }).count({ n: '*' }).first();
+export async function countCheckedIn(hotelId = null) {
+  const q = db('stays').where({ status: 'checked_in' });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  const row = await q.count({ n: '*' }).first();
   return Number(row.n);
 }
 
@@ -122,8 +124,9 @@ export function findOverlap(trx, roomId, from, to, excludeStayId = 0) {
  * Stay search. arrivalRange / departureRange: { start, end } in UTC.
  * q matches reference, guest name, email, phone or room number.
  */
-export function search({ status, arrivalRange, departureRange, inHouse, roomId, q, page, limit }) {
+export function search({ status, arrivalRange, departureRange, inHouse, roomId, q, hotelId, page, limit }) {
   const query = withDetails().select(DETAIL_COLUMNS).orderBy('s.check_in_at', 'desc');
+  if (hotelId != null) query.where('s.hotel_id', hotelId);
   if (status?.length) query.whereIn('s.status', status);
   if (inHouse) query.where('s.status', 'checked_in');
   if (roomId) query.where('s.room_id', roomId);
@@ -144,18 +147,24 @@ export function search({ status, arrivalRange, departureRange, inHouse, roomId, 
 }
 
 /** Reservations arriving before `before` that are not past departure (front desk arrivals). */
-export function listArrivals(before, now) {
-  return withDetails().where('s.status', 'reserved').where('s.check_in_at', '<', before).where('s.check_out_at', '>', now).orderBy('s.check_in_at').select(DETAIL_COLUMNS);
+export function listArrivals(before, now, hotelId = null) {
+  const q = withDetails().where('s.status', 'reserved').where('s.check_in_at', '<', before).where('s.check_out_at', '>', now).orderBy('s.check_in_at').select(DETAIL_COLUMNS);
+  if (hotelId != null) q.where('s.hotel_id', hotelId);
+  return q;
 }
 
 /** Checked-in stays departing within [start, end). */
-export function listDepartures(start, end) {
-  return withDetails().where('s.status', 'checked_in').where('s.check_out_at', '>=', start).where('s.check_out_at', '<', end).orderBy('s.check_out_at').select(DETAIL_COLUMNS);
+export function listDepartures(start, end, hotelId = null) {
+  const q = withDetails().where('s.status', 'checked_in').where('s.check_out_at', '>=', start).where('s.check_out_at', '<', end).orderBy('s.check_out_at').select(DETAIL_COLUMNS);
+  if (hotelId != null) q.where('s.hotel_id', hotelId);
+  return q;
 }
 
 /** Checked-in stays that should have left before the cutoff. */
-export function listOverdue(cutoff) {
-  return withDetails().where('s.status', 'checked_in').where('s.check_out_at', '<', cutoff).orderBy('s.check_out_at').select(DETAIL_COLUMNS);
+export function listOverdue(cutoff, hotelId = null) {
+  const q = withDetails().where('s.status', 'checked_in').where('s.check_out_at', '<', cutoff).orderBy('s.check_out_at').select(DETAIL_COLUMNS);
+  if (hotelId != null) q.where('s.hotel_id', hotelId);
+  return q;
 }
 
 /** Every stay a guest is on (as primary guest or companion), newest first, with details. */

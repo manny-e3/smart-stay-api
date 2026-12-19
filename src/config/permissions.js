@@ -1,8 +1,10 @@
-export const ROLES = ['service', 'maintenance', 'front_desk', 'manager', 'admin'];
+export const HOTEL_ROLES = ['service', 'maintenance', 'front_desk', 'manager', 'admin'];
+export const ROLES = [...HOTEL_ROLES, 'super_admin'];
 
 /** Single source of truth for which roles can do what. Routes and tests both read it. */
 export const PERMISSIONS = {
-  'board:read': ROLES,
+  'platform:manage': ['super_admin'],
+  'board:read': HOTEL_ROLES,
   'requests:read': ['service', 'manager', 'admin'],
   'requests:write': ['service', 'manager', 'admin'],
   'alerts:read': ['maintenance', 'manager', 'admin'],
@@ -25,7 +27,7 @@ export const PERMISSIONS = {
   // Room type prices and discounts for app bookings
   'rates:manage': ['manager', 'admin'],
   // Store inventory: view stock, record stock movements (issue/refill/wastage), manage the catalog
-  'inventory:read': ROLES,
+  'inventory:read': HOTEL_ROLES,
   'inventory:stock': ['service', 'maintenance', 'manager', 'admin'],
   'inventory:manage': ['manager', 'admin'],
   // Room service: the kitchen's order queue, and editing the food & drinks menu

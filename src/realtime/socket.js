@@ -28,9 +28,11 @@ export function initSockets(httpServer) {
   });
 
   io.on('connection', (socket) => {
-    const { id, role } = socket.data.staff;
-    socket.join([`staff:${id}`, `role:${role}`]);
-    socket.emit('ready', { staffId: id, role });
+    const { id, role, hotelId } = socket.data.staff;
+    const rooms = [`staff:${id}`, `role:${role}`];
+    if (hotelId != null) rooms.push(`hotel:${hotelId}:role:${role}`);
+    socket.join(rooms);
+    socket.emit('ready', { staffId: id, role, hotelId: hotelId ?? null });
   });
 
   // Guest app channel: io(url + '/guest', { auth: { token: guestToken } }). One room per stay.
@@ -64,10 +66,11 @@ export function disconnectStay(stayId) {
 
 export const getIo = () => io;
 
-/** Emits to every connected staff member whose role has the permission. */
-export function emitToPermission(permission, event, payload) {
+/** Emits to every connected staff member whose role has the permission (scoped to hotelId when provided). */
+export function emitToPermission(permission, event, payload, hotelId = null) {
   if (!io) return;
-  const rooms = rolesFor(permission).map((r) => `role:${r}`);
+  const prefix = hotelId != null ? `hotel:${hotelId}:` : '';
+  const rooms = rolesFor(permission).map((r) => `${prefix}role:${r}`);
   if (rooms.length) io.to(rooms).emit(event, payload);
 }
 

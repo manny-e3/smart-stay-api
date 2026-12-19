@@ -56,8 +56,8 @@ export async function createCategory({ name, description }) {
 
 // ---- items ----
 
-export function listItems({ categoryId, lowStock, status, search } = {}) {
-  return Inventory.listItems({ categoryId, lowStock: lowStock === true || lowStock === 'true', status, search });
+export function listItems({ categoryId, lowStock, status, search, hotelId = null } = {}) {
+  return Inventory.listItems({ categoryId, lowStock: lowStock === true || lowStock === 'true', status, search, hotelId });
 }
 
 async function assertCategory(categoryId) {

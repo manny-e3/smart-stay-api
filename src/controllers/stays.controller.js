@@ -1,15 +1,15 @@
 import * as staysService from '../services/stays.service.js';
 
-const actor = (req) => ({ type: 'staff', id: req.staff.id, ip: req.ip });
+const actor = (req) => ({ type: 'staff', id: req.staff.id, hotelId: req.hotelId ?? null, ip: req.ip });
 
 /** GET /admin/stays */
 export async function list(req, res) {
-  res.json({ success: true, data: await staysService.listStays(req.valid.query) });
+  res.json({ success: true, data: await staysService.listStays({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/stays/:id */
 export async function detail(req, res) {
-  res.json({ success: true, data: await staysService.getStay(req.valid.params.id) });
+  res.json({ success: true, data: await staysService.getStay(req.valid.params.id, req.hotelId ?? null) });
 }
 
 /** POST /admin/stays */
@@ -74,7 +74,7 @@ export async function reissueKeys(req, res) {
 
 /** GET /admin/front-desk/today */
 export async function today(req, res) {
-  res.json({ success: true, data: await staysService.frontDeskToday() });
+  res.json({ success: true, data: await staysService.frontDeskToday(new Date(), req.hotelId ?? null) });
 }
 
 /** GET /admin/rooms/availability */

@@ -98,12 +98,14 @@ async function loadDustbinById(id) {
   return row || null;
 }
 
-export async function listDustbins() {
+export async function listDustbins(hotelId = null) {
   const adapter = await getOrCreateDustbinAdapter();
-  const rows = await db('devices as d')
+  const q = db('devices as d')
     .leftJoin('device_states as ds', 'ds.device_id', 'd.id')
     .where('d.adapter_id', adapter.id)
-    .where('d.is_active', true)
+    .where('d.is_active', true);
+  if (hotelId != null) q.where('d.hotel_id', hotelId);
+  const rows = await q
     .orderBy('d.id', 'asc')
     .select(
       'd.id',
@@ -117,7 +119,7 @@ export async function listDustbins() {
   return rows.map(toDustbinDto);
 }
 
-export async function registerDustbin({ deviceId, name, location, binHeightCm = 300, fullDistanceCm = 30 }) {
+export async function registerDustbin({ deviceId, name, location, binHeightCm = 300, fullDistanceCm = 30 }, hotelId = 1) {
   const cleanId = String(deviceId || '').trim();
   if (!cleanId) throw badRequest('deviceId is required');
 
@@ -131,6 +133,7 @@ export async function registerDustbin({ deviceId, name, location, binHeightCm = 
 
   if (!dev) {
     const [id] = await db('devices').insert({
+      hotel_id: hotelId ?? 1,
       adapter_id: adapter.id,
       external_id: cleanId,
       room_id: null,

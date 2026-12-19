@@ -4,23 +4,27 @@ import { db } from '../config/db.js';
 
 /* ---- outlets, categories, menu ----------------------------------------------------- */
 
-export function listActiveOutlets() {
-  return db('pos_outlets').where({ is_active: true }).orderBy('name');
+export function listActiveOutlets(hotelId = null) {
+  const q = db('pos_outlets').where({ is_active: true }).orderBy('name');
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q;
 }
 
-export function listActiveCategories({ outletId }) {
+export function listActiveCategories({ outletId, hotelId = null }) {
   const q = db('pos_categories').where({ is_active: true }).orderBy('display_order');
+  if (hotelId != null) q.where({ hotel_id: hotelId });
   if (outletId) q.where({ outlet_id: outletId });
   return q;
 }
 
 /** Available menu items with category and outlet names. */
-export function listAvailableMenuItems({ outletId, categoryId }) {
+export function listAvailableMenuItems({ outletId, categoryId, hotelId = null }) {
   const q = db('pos_menu_items as m')
     .leftJoin('pos_categories as c', 'c.id', 'm.category_id')
     .leftJoin('pos_outlets as o', 'o.id', 'm.outlet_id')
     .select('m.*', 'c.name as category_name', 'o.name as outlet_name')
     .where('m.is_available', true);
+  if (hotelId != null) q.where('m.hotel_id', hotelId);
   if (outletId) q.where('m.outlet_id', outletId);
   if (categoryId) q.where('m.category_id', categoryId);
   return q;
@@ -30,8 +34,9 @@ export function listAvailableMenuItems({ outletId, categoryId }) {
 
 const withOutletAndServer = () => db('pos_orders as o').leftJoin('pos_outlets as out', 'out.id', 'o.outlet_id').leftJoin('staff as st', 'st.id', 'o.server_staff_id');
 
-export function listOrders({ status, outletId, limit }) {
+export function listOrders({ status, outletId, limit, hotelId = null }) {
   const q = withOutletAndServer().select('o.*', 'out.name as outlet_name', 'st.name as server_name').orderBy('o.created_at', 'desc').limit(limit);
+  if (hotelId != null) q.where('o.hotel_id', hotelId);
   if (status) q.where('o.status', status);
   if (outletId) q.where('o.outlet_id', outletId);
   return q;

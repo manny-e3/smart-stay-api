@@ -8,8 +8,8 @@ import { badRequest, notFound } from '../utils/errors.js';
 
 const DEFAULT_TAX_RATE = 7.5;
 
-export function listFolios({ status = 'open' }) {
-  return Folio.list({ status });
+export function listFolios({ status = 'open', hotelId = null }) {
+  return Folio.list({ status, hotelId });
 }
 
 /** A folio with its charges and payments. The balance is recalculated from them. */

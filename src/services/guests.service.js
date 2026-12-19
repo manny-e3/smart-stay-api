@@ -37,9 +37,9 @@ export async function listGuests(filters) {
   return { ...result, items: result.items.map(toGuest) };
 }
 
-export async function getGuest(id) {
+export async function getGuest(id, hotelId = null) {
   const guest = await Guest.findById(id);
-  if (!guest) throw notFound('Guest');
+  if (!guest || (hotelId != null && guest.hotel_id !== hotelId)) throw notFound('Guest');
   const stays = await Stay.listForGuest(id);
   // The ID photo is private: staff get a signed link that expires after 15 minutes.
   const identity = guest.id_document_key
@@ -50,6 +50,7 @@ export async function getGuest(id) {
 
 export async function createGuest(input, actor) {
   const id = await Guest.create({
+    hotel_id: actor.hotelId ?? 1,
     first_name: input.firstName,
     last_name: input.lastName ?? null,
     email: input.email?.toLowerCase() ?? null,
@@ -64,7 +65,7 @@ export async function createGuest(input, actor) {
 
 export async function updateGuest(id, patch, actor) {
   const guest = await Guest.findById(id);
-  if (!guest) throw notFound('Guest');
+  if (!guest || (actor.hotelId != null && guest.hotel_id !== actor.hotelId)) throw notFound('Guest');
   if (guest.anonymized_at) throw badRequest('This guest has been anonymised and cannot be edited');
   const map = { firstName: 'first_name', lastName: 'last_name', email: 'email', phone: 'phone', language: 'language', vip: 'vip', notes: 'notes' };
   const update = {};
@@ -85,7 +86,7 @@ export async function anonymizeGuest(id, actor) {
   let idKeyToDelete = null;
   await transaction(async (trx) => {
     const guest = await Guest.lockById(id, trx);
-    if (!guest) throw notFound('Guest');
+    if (!guest || (actor.hotelId != null && guest.hotel_id !== actor.hotelId)) throw notFound('Guest');
     if (guest.anonymized_at) return;
     const active = await Guest.findActiveBooking(id, trx);
     if (active) throw conflict(`Guest has an active booking (${active.reference}); anonymise after it ends`);

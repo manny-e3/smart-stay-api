@@ -10,7 +10,8 @@ const metaOf = (req) => ({ ip: req.ip, userAgent: req.headers['user-agent'], bas
 
 /** GET /guest/rooms/catalog */
 export async function catalog(req, res) {
-  res.json({ success: true, data: await bookingService.getCatalog() });
+  const hotelId = req.query.hotelId ? Number(req.query.hotelId) : null;
+  res.json({ success: true, data: await bookingService.getCatalog(Number.isFinite(hotelId) ? hotelId : null) });
 }
 
 /**

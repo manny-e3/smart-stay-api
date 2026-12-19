@@ -213,9 +213,9 @@ function translateDuplicate(err, roomNumber) {
 
 /* --------------------------------------------------------------- reads */
 
-export async function getStay(id) {
+export async function getStay(id, hotelId = null) {
   const stay = await loadStay(id);
-  if (!stay) throw notFound('Stay');
+  if (!stay || (hotelId != null && stay.hotel_id !== hotelId)) throw notFound('Stay');
   const [guests, events, requests, keys, feedback] = await Promise.all([
     Stay.guestsOnStay(id),
     Stay.history(id),
@@ -253,17 +253,17 @@ export async function listStays({ arrivalDate, departureDate, ...filters }) {
 }
 
 /** The front desk's day: arrivals, departures, in-house guests, overdue check-outs and free rooms. */
-export async function frontDeskToday(now = new Date()) {
+export async function frontDeskToday(now = new Date(), hotelId = null) {
   const settings = await getSettings();
   const { start, end } = todayRange(settings.timezone, now);
   const graceCutoff = new Date(now.getTime() - settings.checkout_grace_minutes * 60_000);
 
   const [arrivals, departures, overdue, occupied, totalRooms] = await Promise.all([
-    Stay.listArrivals(end, now),
-    Stay.listDepartures(start, end),
-    Stay.listOverdue(graceCutoff),
-    Stay.countCheckedIn(),
-    Room.countActive(),
+    Stay.listArrivals(end, now, hotelId),
+    Stay.listDepartures(start, end, hotelId),
+    Stay.listOverdue(graceCutoff, hotelId),
+    Stay.countCheckedIn(hotelId),
+    Room.countActive(hotelId),
   ]);
   return {
     date: start,

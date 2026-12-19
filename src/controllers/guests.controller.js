@@ -2,16 +2,16 @@ import fs from 'node:fs';
 import { notFound } from '../utils/errors.js';
 import * as guestsService from '../services/guests.service.js';
 
-const actor = (req) => ({ type: 'staff', id: req.staff.id, ip: req.ip });
+const actor = (req) => ({ type: 'staff', id: req.staff.id, hotelId: req.hotelId ?? null, ip: req.ip });
 
 /** GET /admin/guests */
 export async function list(req, res) {
-  res.json({ success: true, data: await guestsService.listGuests(req.valid.query) });
+  res.json({ success: true, data: await guestsService.listGuests({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/guests/:id */
 export async function detail(req, res) {
-  res.json({ success: true, data: await guestsService.getGuest(req.valid.params.id) });
+  res.json({ success: true, data: await guestsService.getGuest(req.valid.params.id, req.hotelId ?? null) });
 }
 
 /** POST /admin/guests */

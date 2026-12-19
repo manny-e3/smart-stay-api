@@ -9,12 +9,12 @@ import { getSettings } from './settings.service.js';
 
 const DEFAULT_TAX_RATE = 7.5;
 
-export const listOutlets = () => Pos.listActiveOutlets();
+export const listOutlets = (hotelId = null) => Pos.listActiveOutlets(hotelId);
 export const listCategories = (filters) => Pos.listActiveCategories(filters);
 export const listMenu = (filters) => Pos.listAvailableMenuItems(filters);
 
-export function listOrders({ status, outletId, limit = 50 }) {
-  return Pos.listOrders({ status, outletId, limit: Number(limit) });
+export function listOrders({ status, outletId, limit = 50, hotelId = null }) {
+  return Pos.listOrders({ status, outletId, limit: Number(limit), hotelId });
 }
 
 export async function getOrder(id) {

@@ -41,13 +41,16 @@ export async function resetDb() {
   outbox.webPush.length = 0;
   outbox.guestPush.length = 0;
 
-  for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) await db('settings').insert({ key, value: JSON.stringify(value) });
+  await db('hotels').insert({ id: 1, name: 'Test Hotel', slug: 'test-hotel', code: 'TEST', status: 'active', plan: 'enterprise' });
+
+  for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) await db('settings').insert({ hotel_id: 1, key, value: JSON.stringify(value) });
 
   passwordHash ??= await bcrypt.hash(PASSWORD, 4);
   const staff = {};
   for (const role of ROLES) {
-    const [id] = await db('staff').insert({ name: `Test ${role}`, email: `${role}@test.local`, role, password_hash: passwordHash });
-    staff[role] = { id, role, email: `${role}@test.local` };
+    const hotelId = role === 'super_admin' ? null : 1;
+    const [id] = await db('staff').insert({ hotel_id: hotelId, name: `Test ${role}`, email: `${role}@test.local`, role, password_hash: passwordHash });
+    staff[role] = { id, hotelId, role, email: `${role}@test.local` };
   }
   return staff;
 }

@@ -6,8 +6,9 @@ export function findById(id) {
   return db('rules').where({ id }).first();
 }
 
-export function list({ type, enabled }) {
+export function list({ type, enabled, hotelId }) {
   const q = db('rules').orderBy('name');
+  if (hotelId != null) q.where({ hotel_id: hotelId });
   if (type) q.where({ type });
   if (enabled !== undefined) q.where({ is_enabled: enabled });
   return q;

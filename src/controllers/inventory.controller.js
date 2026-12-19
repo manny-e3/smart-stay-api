@@ -14,7 +14,7 @@ export async function createCategory(req, res) {
 
 /** GET /admin/inventory/items?categoryId=&lowStock=true&status=active|inactive|all&search= */
 export async function listItems(req, res) {
-  res.json({ success: true, data: await inventoryService.listItems(req.valid.query) });
+  res.json({ success: true, data: await inventoryService.listItems({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** POST /admin/inventory/items */

@@ -4,22 +4,22 @@ const staffId = (req) => req.staff?.id;
 
 /** GET /admin/pos/outlets */
 export async function outlets(req, res) {
-  res.json({ success: true, data: await posService.listOutlets() });
+  res.json({ success: true, data: await posService.listOutlets(req.hotelId ?? null) });
 }
 
 /** GET /admin/pos/categories?outletId= */
 export async function categories(req, res) {
-  res.json({ success: true, data: await posService.listCategories(req.query) });
+  res.json({ success: true, data: await posService.listCategories({ ...req.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/pos/menu?outletId=&categoryId= */
 export async function menu(req, res) {
-  res.json({ success: true, data: await posService.listMenu(req.query) });
+  res.json({ success: true, data: await posService.listMenu({ ...req.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/pos/orders?status=&outletId=&limit= */
 export async function listOrders(req, res) {
-  res.json({ success: true, data: await posService.listOrders(req.query) });
+  res.json({ success: true, data: await posService.listOrders({ ...req.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** POST /admin/pos/orders */

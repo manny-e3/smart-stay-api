@@ -1,12 +1,12 @@
 import * as dustbinService from '../services/dustbin.service.js';
 
 export async function getDustbins(req, res) {
-  const data = await dustbinService.listDustbins();
+  const data = await dustbinService.listDustbins(req.hotelId ?? null);
   res.json({ success: true, data });
 }
 
 export async function postRegisterDustbin(req, res) {
-  const data = await dustbinService.registerDustbin(req.body || {});
+  const data = await dustbinService.registerDustbin(req.body || {}, req.hotelId ?? 1);
   res.status(201).json({ success: true, data });
 }
 

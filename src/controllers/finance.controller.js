@@ -4,7 +4,7 @@ const staffId = (req) => req.staff?.id;
 
 /** GET /admin/finance/folios?status=open|settled|all */
 export async function listFolios(req, res) {
-  res.json({ success: true, data: await financeService.listFolios(req.query) });
+  res.json({ success: true, data: await financeService.listFolios({ ...req.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/finance/folios/:id */

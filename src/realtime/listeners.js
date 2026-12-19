@@ -70,7 +70,7 @@ function scheduleRoomUpdate(roomId) {
       pending.delete(roomId);
       try {
         const summary = await getRoomSummary(roomId);
-        if (summary) emitToPermission('board:read', 'board:room', summary);
+        if (summary) emitToPermission('board:read', 'board:room', summary, summary.hotelId);
         await pushGuestRoomStatus(roomId);
       } catch (err) {
         console.error('[board] room update failed:', err.message);

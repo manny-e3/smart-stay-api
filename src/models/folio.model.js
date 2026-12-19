@@ -8,10 +8,11 @@ const withStayAndGuest = () =>
   db('folios as f').join('stays as s', 's.id', 'f.stay_id').join('guests as g', 'g.id', 'f.guest_id').leftJoin('rooms as r', 'r.id', 's.room_id');
 
 /** Folios newest first with guest, room and stay. status 'all' (or empty) lists every folio. */
-export function list({ status }) {
+export function list({ status, hotelId = null }) {
   const q = withStayAndGuest()
     .select('f.*', 'g.first_name', 'g.last_name', 'g.email as guest_email', 'r.number as room_number', 's.reference as stay_reference', 's.check_in_at', 's.check_out_at', 's.status as stay_status')
     .orderBy('f.created_at', 'desc');
+  if (hotelId != null) q.where('f.hotel_id', hotelId);
   if (status && status !== 'all') q.where('f.status', status);
   return q;
 }

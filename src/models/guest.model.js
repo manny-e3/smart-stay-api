@@ -30,8 +30,9 @@ export function update(id, fields, trx = db) {
 }
 
 /** Guest search: name, email, phone or booking reference. */
-export function search({ q, vip, includeAnonymized, page, limit }) {
+export function search({ q, vip, includeAnonymized, hotelId, page, limit }) {
   const query = db('guests as g').select('g.*').orderBy('g.last_name').orderBy('g.first_name');
+  if (hotelId != null) query.where('g.hotel_id', hotelId);
   if (!includeAnonymized) query.whereNull('g.anonymized_at');
   if (vip !== undefined) query.where('g.vip', vip);
   if (q) {

@@ -6,6 +6,7 @@ import { guestCommand, listRoomDevices, roomEcoState } from '../services/control
 import { setRoomStatus } from '../services/roomStatus.service.js';
 import { listGuestRequests, getGuestRequest, cancelByGuest } from '../services/requests.service.js';
 import { getPreferences, savePreferences, applyGuestPreferences } from '../services/preferences.service.js';
+import * as hotelsService from '../services/hotels.service.js';
 
 /**
  * Guest app (mobile and web). req.guest is the signed-in guest: { guestId, stayId, roomId, roomNumber, sessionId }.
@@ -15,6 +16,16 @@ import { getPreferences, savePreferences, applyGuestPreferences } from '../servi
 /** GET /guest/info (public) */
 export async function info(req, res) {
   res.json({ success: true, data: await guestAppService.getInfo() });
+}
+
+/** GET /guest/hotels (public) */
+export async function hotels(req, res) {
+  res.json({ success: true, data: await hotelsService.listPublicHotels(req.query.q) });
+}
+
+/** GET /guest/hotels/:code (public) */
+export async function hotelByCode(req, res) {
+  res.json({ success: true, data: await hotelsService.getPublicHotelByCode(req.params.code) });
 }
 
 /** GET /guest/me: the home screen */

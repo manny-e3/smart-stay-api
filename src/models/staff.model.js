@@ -23,8 +23,9 @@ export function findByEmailExcept(email, excludeId, trx = db) {
   return trx('staff').whereRaw('LOWER(email) = ?', [email.toLowerCase()]).whereNot({ id: excludeId }).first('id');
 }
 
-export function list({ role, active, q, page, limit }) {
+export function list({ role, active, q, hotelId, page, limit }) {
   const query = db('staff').select('*').orderBy('name');
+  if (hotelId !== undefined && hotelId !== null) query.where({ hotel_id: hotelId });
   if (role) query.where({ role });
   if (active !== undefined) query.where({ is_active: active });
   if (q) query.where((w) => w.whereILike('name', `%${q}%`).orWhereILike('email', `%${q}%`));
@@ -57,12 +58,16 @@ export function update(id, fields, trx = db) {
 }
 
 /** Locks all admin rows until the transaction ends, so two admins can't remove each other at once. */
-export function lockAdmins(trx) {
-  return trx('staff').where({ role: 'admin' }).forUpdate().select('id');
+export function lockAdmins(trx, hotelId) {
+  const q = trx('staff').where({ role: 'admin' });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q.forUpdate().select('id');
 }
 
-export async function countActiveAdminsExcept(excludeId, trx = db) {
-  const row = await trx('staff').where({ role: 'admin', is_active: true }).whereNot({ id: excludeId }).count({ n: '*' }).first();
+export async function countActiveAdminsExcept(excludeId, trx = db, hotelId = null) {
+  const q = trx('staff').where({ role: 'admin', is_active: true }).whereNot({ id: excludeId });
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  const row = await q.count({ n: '*' }).first();
   return Number(row.n);
 }
 
@@ -82,10 +87,11 @@ export async function createSession(fields, trx = db) {
 export function findLiveSession(sessionId, staffId) {
   return db('sessions as s')
     .join('staff as st', 'st.id', 's.staff_id')
+    .leftJoin('hotels as h', 'h.id', 'st.hotel_id')
     .where({ 's.id': sessionId, 's.staff_id': staffId, 'st.is_active': true })
     .whereNull('s.revoked_at')
     .where('s.expires_at', '>', db.fn.now(3))
-    .first('st.id', 'st.name', 'st.email', 'st.role', 's.id as session_id');
+    .first('st.id', 'st.name', 'st.email', 'st.role', 'st.hotel_id', 'h.status as hotel_status', 's.id as session_id');
 }
 
 /** Session found by its refresh token hash, joined with the staff row. */

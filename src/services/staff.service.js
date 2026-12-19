@@ -12,18 +12,19 @@ export async function listStaff(filters) {
   return { ...result, items: result.items.map(publicStaff) };
 }
 
-export async function getStaff(id) {
+export async function getStaff(id, hotelId = null) {
   const staff = await Staff.findById(id);
-  if (!staff) throw notFound('Staff member');
+  if (!staff || (hotelId != null && staff.hotel_id !== hotelId)) throw notFound('Staff member');
   return publicStaff(staff);
 }
 
 export async function createStaff({ name, email, role, password }, actor) {
+  if (role === 'super_admin') throw badRequest('Cannot create platform super_admin from hotel admin');
   if (!isStrongPassword(password)) throw badRequest(`Password must be ${PASSWORD_RULES}`);
   if (await Staff.findByEmail(email)) throw conflict('A staff account with this email already exists');
   const passwordHash = await hashPassword(password);
   return transaction(async (trx) => {
-    const id = await Staff.create({ name, email: email.toLowerCase(), role, password_hash: passwordHash }, trx);
+    const id = await Staff.create({ hotel_id: actor.hotelId ?? 1, name, email: email.toLowerCase(), role, password_hash: passwordHash }, trx);
     await recordAudit({ actor: { type: 'staff', id: actor.id }, action: 'staff.create', entityType: 'staff', entityId: id, details: { name, email, role }, ip: actor.ip }, trx);
     return publicStaff(await Staff.findById(id, trx));
   });
@@ -32,7 +33,8 @@ export async function createStaff({ name, email, role, password }, actor) {
 /** Edits name, email, role or active flag; can also reset the password, the one-time code or a lockout. */
 export async function updateStaff(id, input, actor) {
   const staff = await Staff.findById(id);
-  if (!staff) throw notFound('Staff member');
+  if (!staff || (actor.hotelId != null && staff.hotel_id !== actor.hotelId)) throw notFound('Staff member');
+  if (input.role === 'super_admin') throw badRequest('Cannot assign platform super_admin role');
 
   const losesAdmin = staff.role === 'admin' && staff.is_active && ((input.role && input.role !== 'admin') || input.isActive === false);
   if (id === actor.id && (input.isActive === false || (input.role && input.role !== staff.role))) {
@@ -72,8 +74,8 @@ export async function updateStaff(id, input, actor) {
 
   const updated = await transaction(async (trx) => {
     if (losesAdmin) {
-      await Staff.lockAdmins(trx);
-      if ((await Staff.countActiveAdminsExcept(id, trx)) === 0) throw badRequest('There must be at least one active admin');
+      await Staff.lockAdmins(trx, staff.hotel_id);
+      if ((await Staff.countActiveAdminsExcept(id, trx, staff.hotel_id)) === 0) throw badRequest('There must be at least one active admin');
     }
     await Staff.update(id, patch, trx);
     if (endSessions) await Staff.revokeAllSessions(id, trx);

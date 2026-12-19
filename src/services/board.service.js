@@ -24,8 +24,8 @@ const byNumber = (a, b) => String(a.number).localeCompare(String(b.number), unde
 const parseImages = (images) => (Array.isArray(images) ? images : typeof images === 'string' ? JSON.parse(images || '[]') : []);
 
 /** Builds status summaries for all active rooms, or only for roomIds. */
-export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
-  const rooms = await Room.listForBoard({ roomIds, floor, roomType });
+export async function computeRoomSummaries({ roomIds, floor, roomType, hotelId } = {}) {
+  const rooms = await Room.listForBoard({ roomIds, floor, roomType, hotelId });
   if (!rooms.length) return [];
   const ids = rooms.map((r) => r.id);
 
@@ -151,6 +151,7 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
       basePrice: resolvedPrice,
       price: resolvedPrice,
       id: r.id,
+      hotelId: r.hotel_id ?? 1,
       number: r.number,
       floor: { id: r.floor_id, number: r.floor_number, name: r.floor_name },
       roomType: r.type_id ? { id: r.type_id, name: r.type_name } : null,
@@ -205,8 +206,8 @@ export async function computeRoomSummaries({ roomIds, floor, roomType } = {}) {
 }
 
 /** The room board: rooms grouped by floor, most urgent first, with counts per status. */
-export async function getBoard({ floor, status, roomType } = {}) {
-  const [all, settings] = await Promise.all([computeRoomSummaries({ floor, roomType }), getSettings()]);
+export async function getBoard({ floor, status, roomType, hotelId } = {}) {
+  const [all, settings] = await Promise.all([computeRoomSummaries({ floor, roomType, hotelId }), getSettings()]);
   const counts = Object.fromEntries(ROOM_STATUSES.map((s) => [s, 0]));
   for (const r of all) counts[r.status]++;
   const rooms = status?.length ? all.filter((r) => status.includes(r.status)) : all;
@@ -235,9 +236,9 @@ export async function getRoomSummary(roomId) {
  * Room detail panel. Guest contact details (phone, email) are only included for roles that
  * manage stays; other roles see the guest's first name and stay dates.
  */
-export async function getRoomDetail(roomId, { includeContact = true } = {}) {
+export async function getRoomDetail(roomId, { includeContact = true, hotelId = null } = {}) {
   const summary = await getRoomSummary(roomId);
-  if (!summary) throw notFound('Room');
+  if (!summary || (hotelId != null && summary.hotelId !== hotelId)) throw notFound('Room');
 
   const [stay, requests, alerts, devices, feedback, settings] = await Promise.all([
     Stay.checkedInWithGuestForRoom(roomId),

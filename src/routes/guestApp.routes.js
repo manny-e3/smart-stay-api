@@ -23,6 +23,8 @@ const signInLimit = () => limiter({ limit: 10, minutes: 15 });
 /* ---- Public ---- */
 
 router.get('/info', app.info);
+router.get('/hotels', app.hotels);
+router.get('/hotels/:code', app.hotelByCode);
 router.post('/login', signInLimit(), validate({ body: v.loginBody }), account.login);
 router.post('/register', signInLimit(), idDocumentUpload, validate({ body: v.registerBody }), account.register);
 router.post('/forgot-password', signInLimit(), validate({ body: v.forgotPasswordBody }), account.forgotPassword);

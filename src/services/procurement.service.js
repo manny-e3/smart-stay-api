@@ -5,7 +5,7 @@ import { badRequest, notFound } from '../utils/errors.js';
 
 /** Vendors and purchase orders. Receiving goods adds them to inventory. */
 
-export const listVendors = () => Procurement.listActiveVendors();
+export const listVendors = (hotelId = null) => Procurement.listActiveVendors(hotelId);
 
 export async function createVendor({ companyName, contactName, email, phone, taxId, paymentTerms, address }) {
   if (!companyName) throw badRequest('companyName is required');

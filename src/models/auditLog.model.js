@@ -28,6 +28,7 @@ export function search(f) {
     .select('a.*', 's.name as staff_name', 's.email as staff_email', 'r.number as room_number', 'g.first_name as guest_first_name', 'g.last_name as guest_last_name')
     .orderBy('a.created_at', 'desc')
     .orderBy('a.id', 'desc');
+  if (f.hotelId != null) q.where('a.hotel_id', f.hotelId);
   if (f.staffId) q.where('a.staff_id', f.staffId);
   if (f.actorType) q.where('a.actor_type', f.actorType);
   if (f.action) f.action.endsWith('.') ? q.where('a.action', 'like', `${f.action}%`) : q.where('a.action', f.action);

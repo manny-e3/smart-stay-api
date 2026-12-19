@@ -4,7 +4,7 @@ import { notFound } from '../utils/errors.js';
 
 /** GET /admin/feedback */
 export async function list(req, res) {
-  res.json({ success: true, data: await feedbackService.listFeedback(req.valid.query) });
+  res.json({ success: true, data: await feedbackService.listFeedback({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /media/feedback-photos/:id?exp=&sig=  (signed link, no login needed) */

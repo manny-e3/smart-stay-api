@@ -4,7 +4,7 @@ import { env } from './src/config/env.js';
  * JSON columns in the schema. MariaDB (XAMPP) stores JSON as LONGTEXT and returns it as text,
  * so these columns are parsed by name. MySQL 8 reports a real JSON type and is handled below too.
  */
-const JSON_COLUMNS = new Set(['config', 'state', 'payload', 'data', 'details', 'value', 'keys', 'target', 'conditions', 'actions', 'capabilities', 'preferences']);
+const JSON_COLUMNS = new Set(['config', 'state', 'payload', 'data', 'details', 'value', 'keys', 'target', 'conditions', 'actions', 'capabilities', 'preferences', 'features']);
 const TEXT_TYPES = new Set(['BLOB', 'VAR_STRING', 'STRING']);
 
 const parseJson = (text) => {

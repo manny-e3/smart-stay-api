@@ -5,8 +5,8 @@ import { db, paginate } from '../config/db.js';
 // ---- categories ----
 
 /** Categories with how many active items each has. */
-export function listCategories() {
-  return db('inventory_categories as c')
+export function listCategories(hotelId = null) {
+  const q = db('inventory_categories as c')
     .leftJoin('inventory_items as i', function joinActive() {
       this.on('i.category_id', 'c.id').andOn('i.is_active', db.raw('?', [true]));
     })
@@ -14,6 +14,8 @@ export function listCategories() {
     .count({ item_count: 'i.id' })
     .groupBy('c.id', 'c.name', 'c.description', 'c.created_at')
     .orderBy('c.name');
+  if (hotelId != null) q.where('c.hotel_id', hotelId);
+  return q;
 }
 
 export function findCategory(id, trx = db) {
@@ -35,8 +37,9 @@ const itemQuery = (trx = db) =>
  * lowStock: only items at or below their reorder level. status: 'active' (default) | 'inactive' | 'all'.
  * search: matches name or SKU.
  */
-export function listItems({ categoryId, lowStock, status = 'active', search } = {}) {
+export function listItems({ categoryId, lowStock, status = 'active', search, hotelId = null } = {}) {
   const q = itemQuery().orderBy('i.name');
+  if (hotelId != null) q.where('i.hotel_id', hotelId);
   if (categoryId) q.where('i.category_id', categoryId);
   if (lowStock) q.whereRaw('i.current_stock <= i.min_reorder_level');
   if (status === 'active') q.where('i.is_active', true);

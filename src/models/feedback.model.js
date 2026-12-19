@@ -6,7 +6,8 @@ const PERIOD_FORMATS = { day: '%Y-%m-%d', week: '%x-W%v', month: '%Y-%m' };
 
 const base = () => db('feedback as fb').join('rooms as r', 'r.id', 'fb.room_id').join('floors as f', 'f.id', 'r.floor_id');
 
-function applyFilters(q, { from, to, minRating, maxRating, roomId, floor, category, hasPhotos }) {
+function applyFilters(q, { from, to, minRating, maxRating, roomId, floor, category, hasPhotos, hotelId }) {
+  if (hotelId != null) q.where('fb.hotel_id', hotelId);
   if (from) q.where('fb.created_at', '>=', from);
   if (to) q.where('fb.created_at', '<=', to);
   if (minRating) q.where('fb.rating', '>=', minRating);

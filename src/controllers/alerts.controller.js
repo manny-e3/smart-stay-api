@@ -2,7 +2,7 @@ import * as alertsService from '../services/alerts.service.js';
 
 /** GET /admin/alerts */
 export async function list(req, res) {
-  res.json({ success: true, data: await alertsService.listAlerts(req.valid.query) });
+  res.json({ success: true, data: await alertsService.listAlerts({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/alerts/:id */

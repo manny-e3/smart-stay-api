@@ -57,8 +57,9 @@ export function recentOccurrences(alertId, limit = 50) {
 }
 
 /** Alert list: open first, then by severity, then most recent. */
-export function list({ status, type, severity, source, roomId, floor, from, to, page, limit }) {
+export function list({ status, type, severity, source, roomId, floor, from, to, hotelId, page, limit }) {
   const q = withDetails().select(COLUMNS);
+  if (hotelId != null) q.where('a.hotel_id', hotelId);
   if (status) q.where('a.status', status);
   if (type?.length) q.whereIn('a.type', type);
   if (severity?.length) q.whereIn('a.severity', severity);

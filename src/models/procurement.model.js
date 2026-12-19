@@ -4,8 +4,10 @@ import { db } from '../config/db.js';
 
 /* ---- vendors ------------------------------------------------------------------- */
 
-export function listActiveVendors() {
-  return db('vendors').where({ is_active: true }).orderBy('company_name');
+export function listActiveVendors(hotelId = null) {
+  const q = db('vendors').where({ is_active: true }).orderBy('company_name');
+  if (hotelId != null) q.where({ hotel_id: hotelId });
+  return q;
 }
 
 export async function createVendor(fields) {
@@ -16,12 +18,13 @@ export async function createVendor(fields) {
 /* ---- purchase orders ------------------------------------------------------------ */
 
 /** Purchase orders newest first with vendor and creator names. */
-export function listOrders({ status }) {
+export function listOrders({ status, hotelId = null }) {
   const q = db('purchase_orders as po')
     .leftJoin('vendors as v', 'v.id', 'po.vendor_id')
     .leftJoin('staff as st', 'st.id', 'po.created_by_staff_id')
     .select('po.*', 'v.company_name as vendor_name', 'st.name as creator_name')
     .orderBy('po.created_at', 'desc');
+  if (hotelId != null) q.where('po.hotel_id', hotelId);
   if (status) q.where('po.status', status);
   return q;
 }

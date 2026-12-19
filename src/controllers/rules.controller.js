@@ -1,20 +1,20 @@
 import * as rulesService from '../services/rules.service.js';
 
-const actor = (req) => ({ id: req.staff.id, ip: req.ip });
+const actor = (req) => ({ id: req.staff.id, hotelId: req.hotelId ?? null, ip: req.ip });
 
 /** GET /admin/rules */
 export async function list(req, res) {
-  res.json({ success: true, data: await rulesService.listRules(req.valid.query) });
+  res.json({ success: true, data: await rulesService.listRules({ ...req.valid.query, hotelId: req.hotelId ?? null }) });
 }
 
 /** GET /admin/rules/:id */
 export async function get(req, res) {
-  res.json({ success: true, data: await rulesService.getRule(req.valid.params.id) });
+  res.json({ success: true, data: await rulesService.getRule(req.valid.params.id, req.hotelId ?? null) });
 }
 
 /** GET /admin/rules/:id/runs */
 export async function runs(req, res) {
-  res.json({ success: true, data: await rulesService.listRuns(req.valid.params.id, req.valid.query) });
+  res.json({ success: true, data: await rulesService.listRuns(req.valid.params.id, req.valid.query, req.hotelId ?? null) });
 }
 
 /** POST /admin/rules */

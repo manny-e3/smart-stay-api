@@ -120,8 +120,8 @@ const clampDiscount = (v) => Math.min(90, Math.max(0, Number(v) || 0));
 const applyDiscount = (rate, pct) => Math.round(rate * (1 - pct / 100) * 100) / 100;
 
 /** The catalog with prices taken from the hotel's room types where they are set. */
-export async function getCatalog() {
-  const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(), Room.allRoomTypes(), paymentOptions()]);
+export async function getCatalog(hotelId = null) {
+  const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(hotelId), Room.allRoomTypes(hotelId), paymentOptions()]);
   const priceMap = {};
   const discountMap = {};
   for (const rt of roomTypes) {
@@ -149,10 +149,10 @@ export async function getCatalog() {
 }
 
 /** First active room free for [from, to): of the matched type, else any room. */
-async function findFreeRoom(matchedDb, matchedSuite, from, to) {
-  const candidates = await Room.listActiveForBooking({ roomTypeId: matchedDb?.id, typeNameLike: matchedSuite.roomType });
+async function findFreeRoom(matchedDb, matchedSuite, from, to, hotelId = null) {
+  const candidates = await Room.listActiveForBooking({ roomTypeId: matchedDb?.id, typeNameLike: matchedSuite.roomType, hotelId });
   for (const room of candidates) if (!(await Stay.findOverlap(null, room.id, from, to))) return room;
-  for (const room of await Room.listActiveWithFloor()) if (!(await Stay.findOverlap(null, room.id, from, to))) return room;
+  for (const room of await Room.listActiveWithFloor(hotelId)) if (!(await Stay.findOverlap(null, room.id, from, to))) return room;
   return null;
 }
 
@@ -169,8 +169,9 @@ export async function quoteBooking(body) {
   if (departureDate <= arrivalDate) throw badRequest('Departure date must be after arrival date');
   const nights = Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / 86_400_000));
 
+  const hotelId = body.hotelId ?? null;
   const wanted = body.roomType.toLowerCase();
-  const matchedDb = (await Room.allRoomTypes()).find((rt) => rt.name.toLowerCase() === wanted || wanted.includes(rt.name.toLowerCase()) || rt.name.toLowerCase().includes(wanted));
+  const matchedDb = (await Room.allRoomTypes(hotelId)).find((rt) => rt.name.toLowerCase() === wanted || wanted.includes(rt.name.toLowerCase()) || rt.name.toLowerCase().includes(wanted));
   const matchedSuite = LUXURY_SUITES_CATALOG.find((s) => s.roomType.toLowerCase() === wanted || s.name.toLowerCase().includes(wanted) || s.code === body.roomType) || LUXURY_SUITES_CATALOG[0];
 
   const originalRate = matchedDb?.base_price != null ? Number(matchedDb.base_price) : matchedSuite.basePrice;
@@ -181,6 +182,7 @@ export async function quoteBooking(body) {
   const totalAmount = Math.round((subtotal + taxes) * 100) / 100;
 
   return {
+    hotelId: hotelId ?? matchedDb?.hotel_id ?? 1,
     arrival: arrivalDate.toISOString(),
     departure: departureDate.toISOString(),
     nights,
@@ -203,13 +205,15 @@ const roomTypeFor = async (quote) => (quote.roomTypeId ? (await Room.allRoomType
 /** Throws if a booking that wants instant access has no free room. Checked before taking money. */
 export async function assertBookable(body, quote) {
   if (body.instantAccess === false) return;
-  const room = await findFreeRoom(await roomTypeFor(quote), suiteFor(quote), new Date(quote.arrival), new Date(quote.departure));
+  const hotelId = body.hotelId ?? quote.hotelId ?? null;
+  const room = await findFreeRoom(await roomTypeFor(quote), suiteFor(quote), new Date(quote.arrival), new Date(quote.departure), hotelId);
   if (!room) throw conflict('All suites are currently occupied for the selected dates. Please choose alternative dates.');
 }
 
 /** Writes the stay's folio: the room charge and, for an online payment, the settled payment. */
 async function writeFolio(stay, quote, suiteName, payment) {
   const folioId = await Folio.create({
+    hotel_id: quote.hotelId ?? stay.hotel_id ?? 1,
     stay_id: stay.id,
     guest_id: stay.guest.id,
     folio_number: `FOL-${stay.reference}-${Date.now().toString().slice(-4)}`,
@@ -262,7 +266,7 @@ export async function fulfilBooking(body, quote, payment, meta) {
 
   let assignedRoom = null;
   if (grantAccess) {
-    assignedRoom = await findFreeRoom(await roomTypeFor(quote), suite, arrivalDate, departureDate);
+    assignedRoom = await findFreeRoom(await roomTypeFor(quote), suite, arrivalDate, departureDate, body.hotelId ?? quote.hotelId ?? null);
     if (!assignedRoom) throw conflict('All suites are currently occupied for the selected dates.');
   }
 
@@ -279,7 +283,7 @@ export async function fulfilBooking(body, quote, payment, meta) {
       children,
       notes: compositeNotes,
     },
-    { type: 'guest', id: null, ip: meta.ip },
+    { type: 'guest', id: null, hotelId: body.hotelId ?? quote.hotelId ?? 1, ip: meta.ip },
   );
 
   const stay = result.stay;

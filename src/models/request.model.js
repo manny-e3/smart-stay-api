@@ -35,8 +35,9 @@ export function lockForStay(id, stayId, trx) {
 }
 
 /** Request queue: escalated first, then urgent, then oldest. */
-export function list({ status, category, priority, roomId, assignedTo, unassigned, escalated, from, to, page, limit }) {
+export function list({ status, category, priority, roomId, assignedTo, unassigned, escalated, from, to, hotelId, page, limit }) {
   const q = withDetails().select(COLUMNS);
+  if (hotelId != null) q.where('q.hotel_id', hotelId);
   if (status?.length) q.whereIn('q.status', status);
   if (category?.length) q.whereIn('q.category', category);
   if (priority?.length) q.whereIn('q.priority', priority);

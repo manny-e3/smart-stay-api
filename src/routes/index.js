@@ -31,6 +31,7 @@ import financeRoutes from './finance.routes.js';
 import aiRoutes from './ai.routes.js';
 import paymentsRoutes from './payments.routes.js';
 import roomServiceRoutes from './roomService.routes.js';
+import platformRoutes from './platform.routes.js';
 
 export function buildRoutes() {
   const root = Router();
@@ -79,6 +80,7 @@ export function buildRoutes() {
   admin.use('/room-service', roomServiceRoutes);
   admin.use('/ai', aiRoutes);
   root.use('/admin', admin);
+  root.use('/platform', platformRoutes);
 
   return root;
 }

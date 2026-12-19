@@ -1,6 +1,6 @@
 import { unauthorized, forbidden } from '../utils/errors.js';
 import { can } from '../config/permissions.js';
-import { getHotelPlan, planAllowsFeature } from '../config/planFeatures.js';
+import { getHotelPlan, planAllowsFeature, assertSubscriptionActive } from '../config/planFeatures.js';
 import { AppError } from '../utils/errors.js';
 import { resolveAccessToken } from '../services/auth.service.js';
 import { resolveGuestToken } from '../services/guestAuth.service.js';
@@ -37,14 +37,20 @@ export const authorize = (permission) => (req, res, next) => {
   next();
 };
 
+/** Blocks /admin/* calls if the hotel's trial has expired or subscription is canceled. */
+export async function requireActiveSubscription(req, res, next) {
+  if (!req.hotelId || req.staff?.role === 'super_admin') return next();
+  const plan = await getHotelPlan(req.hotelId);
+  assertSubscriptionActive(plan);
+  next();
+}
+
 /** Enforces that the active hotel's subscription plan includes `feature`. */
 export const requirePlanFeature = (feature) => async (req, res, next) => {
   if (!req.hotelId) return next();
   const plan = await getHotelPlan(req.hotelId);
   if (!plan) return next();
-  if (plan.status === 'canceled') {
-    throw new AppError(403, 'Hotel subscription is canceled. Renew to continue.', 'SUBSCRIPTION_INACTIVE');
-  }
+  assertSubscriptionActive(plan);
   if (!planAllowsFeature(plan.code, feature)) {
     throw new AppError(
       403,

@@ -45,6 +45,7 @@ export async function getHotelPlan(hotelId) {
     .where('hs.hotel_id', hotelId)
     .first(
       'hs.status as subscription_status',
+      'hs.current_period_end',
       'sp.id as plan_id',
       'sp.code',
       'sp.name',
@@ -58,6 +59,7 @@ export async function getHotelPlan(hotelId) {
       name: row.name,
       tier: tierForPlanCode(row.code),
       status: row.subscription_status,
+      periodEnd: row.current_period_end ?? null,
       maxRooms: Number(row.max_rooms),
       maxStaff: Number(row.max_staff),
     };
@@ -77,9 +79,24 @@ export async function getHotelPlan(hotelId) {
   };
 }
 
+export function assertSubscriptionActive(plan) {
+  if (!plan) return;
+  if (plan.status === 'canceled') {
+    throw new AppError(403, 'Hotel subscription is canceled. Renew to continue.', 'SUBSCRIPTION_INACTIVE');
+  }
+  if ((plan.status === 'trialing' || plan.status === 'past_due') && plan.periodEnd && new Date(plan.periodEnd) < new Date()) {
+    throw new AppError(
+      403,
+      'Your free trial or billing period has ended. Please record a subscription payment to continue.',
+      'SUBSCRIPTION_INACTIVE',
+    );
+  }
+}
+
 export async function assertRoomLimit(hotelId, trx = db) {
   const plan = await getHotelPlan(hotelId);
   if (!plan) return;
+  assertSubscriptionActive(plan);
   const row = await trx('rooms').where({ hotel_id: hotelId, is_active: true }).count({ n: '*' }).first();
   if (Number(row?.n || 0) >= plan.maxRooms) {
     throw new AppError(
@@ -93,6 +110,7 @@ export async function assertRoomLimit(hotelId, trx = db) {
 export async function assertStaffLimit(hotelId, trx = db) {
   const plan = await getHotelPlan(hotelId);
   if (!plan) return;
+  assertSubscriptionActive(plan);
   const row = await trx('staff').where({ hotel_id: hotelId, is_active: true }).count({ n: '*' }).first();
   if (Number(row?.n || 0) >= plan.maxStaff) {
     throw new AppError(

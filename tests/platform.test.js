@@ -197,5 +197,26 @@ describe('Platform & Multi-Tenant Hotels', () => {
     const binBlocked = await api().get('/admin/dustbins').set('Authorization', `Bearer ${tinyToken}`);
     expect(binBlocked.status).toBe(403);
     expect(binBlocked.body.code).toBe('PLAN_UPGRADE_REQUIRED');
+
+    // New hotel starts in 14-day trialing; expiring the trial locks all /admin/* routes
+    const tinyHotelId = onboard.body.data.hotel.id;
+    expect(loginRes.body.data.staff.hotelPlan.status).toBe('trialing');
+    await db('hotel_subscriptions')
+      .where({ hotel_id: tinyHotelId })
+      .update({ current_period_end: new Date(Date.now() - 3600_000) });
+
+    const expiredRes = await api().get('/admin/rooms/board').set('Authorization', `Bearer ${tinyToken}`);
+    expect(expiredRes.status).toBe(403);
+    expect(expiredRes.body.code).toBe('SUBSCRIPTION_INACTIVE');
+
+    // Recording a paid transaction activates the subscription and restores access
+    const payRes = await api()
+      .post('/platform/transactions')
+      .set('Authorization', `Bearer ${superToken}`)
+      .send({ hotelId: tinyHotelId, provider: 'manual', amount: 50000, currency: 'NGN', status: 'paid' });
+    expect(payRes.status).toBe(201);
+
+    const restoredRes = await api().get('/admin/rooms/board').set('Authorization', `Bearer ${tinyToken}`);
+    expect(restoredRes.status).toBe(200);
   });
 });

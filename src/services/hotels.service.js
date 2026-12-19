@@ -142,7 +142,7 @@ export async function onboardHotel({ name, slug, code, plan, contactEmail, conta
       .onConflict(['hotel_id', 'key'])
       .ignore();
 
-    // Attach initial subscription row for the hotel's plan
+    // Attach initial 14-day free trial subscription for the hotel's plan
     const matchedPlan = (await Billing.findPlanByCode(plan || 'standard', trx)) || (await Billing.findPlanByCode('standard', trx));
     if (matchedPlan) {
       const now = new Date();
@@ -150,12 +150,12 @@ export async function onboardHotel({ name, slug, code, plan, contactEmail, conta
         hotelId,
         {
           plan_id: matchedPlan.id,
-          status: 'active',
+          status: 'trialing',
           billing_cycle: 'monthly',
           amount: matchedPlan.price_monthly,
           currency: matchedPlan.currency,
           current_period_start: now,
-          current_period_end: new Date(now.getTime() + 30 * 86_400_000),
+          current_period_end: new Date(now.getTime() + 14 * 86_400_000),
         },
         trx,
       );

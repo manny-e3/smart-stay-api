@@ -165,17 +165,47 @@ export async function createTransaction(input, actor, ip) {
   const sub = await Billing.findSubscriptionByHotel(input.hotelId);
   const reference = input.reference || `PLAT-${Date.now()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
 
-  const id = await Billing.createTransaction({
-    hotel_id: input.hotelId,
-    subscription_id: sub?.id ?? null,
-    plan_id: input.planId ?? sub?.plan_id ?? null,
-    provider: input.provider,
-    reference,
-    amount: input.amount,
-    currency: input.currency,
-    status: input.status,
-    notes: input.notes ?? null,
-    paid_at: input.status === 'paid' ? new Date() : null,
+  const id = await transaction(async (trx) => {
+    const txId = await Billing.createTransaction(
+      {
+        hotel_id: input.hotelId,
+        subscription_id: sub?.id ?? null,
+        plan_id: input.planId ?? sub?.plan_id ?? null,
+        provider: input.provider,
+        reference,
+        amount: input.amount,
+        currency: input.currency,
+        status: input.status,
+        notes: input.notes ?? null,
+        paid_at: input.status === 'paid' ? new Date() : null,
+      },
+      trx,
+    );
+
+    if (input.status === 'paid') {
+      const targetPlanId = input.planId ?? sub?.plan_id;
+      const plan = targetPlanId ? await Billing.findPlanById(targetPlanId, trx) : null;
+      const days = sub?.billing_cycle === 'yearly' ? 365 : 30;
+      const now = new Date();
+      if (targetPlanId) {
+        await Billing.upsertSubscription(
+          input.hotelId,
+          {
+            plan_id: targetPlanId,
+            status: 'active',
+            billing_cycle: sub?.billing_cycle ?? 'monthly',
+            amount: input.amount,
+            currency: input.currency,
+            current_period_start: now,
+            current_period_end: new Date(now.getTime() + days * 86_400_000),
+          },
+          trx,
+        );
+      }
+      if (plan) await Hotel.update(input.hotelId, { plan: plan.code }, trx);
+    }
+
+    return txId;
   });
 
   await recordAudit({

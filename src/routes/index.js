@@ -2,7 +2,7 @@ import { Router } from 'express';
 import swaggerUi from 'swagger-ui-express';
 import { env } from '../config/env.js';
 import { buildOpenApi } from '../docs/openapi.js';
-import { authenticate, requirePlanFeature } from '../middleware/auth.js';
+import { authenticate, requireActiveSubscription, requirePlanFeature } from '../middleware/auth.js';
 import { testConnection } from '../config/db.js';
 import authRoutes from './auth.routes.js';
 import staffRoutes from './staff.routes.js';
@@ -57,7 +57,7 @@ export function buildRoutes() {
   root.use('/integrations', integrationsRoutes);
 
   const admin = Router();
-  admin.use(authenticate);
+  admin.use(authenticate, requireActiveSubscription);
   admin.use('/staff', staffRoutes);
   admin.use('/rooms', roomsRoutes);
   admin.use('/requests', requestsRoutes);

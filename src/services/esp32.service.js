@@ -280,6 +280,7 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
   const byExternal = new Map(devices.map((d) => [d.external_id, d]));
 
   const now = new Date();
+  let bmeIsOnline = false;
 
   // 1. Update BME680 Sensor / Thermostat State
   if (bme680) {
@@ -306,6 +307,7 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
         for (const k of Object.keys(state)) state[k] = null;
       }
       const bmeOnline = bme680.online !== false && plausible;
+      bmeIsOnline = bmeOnline;
       await Device.updateState(bmeDev.id, { online: bmeOnline, state, last_seen_at: now });
       bus.publish(EVENTS.DEVICE_STATE, { deviceId: bmeDev.id, roomId: room.id, online: bmeOnline, state });
     }
@@ -389,6 +391,15 @@ async function applyTelemetry(room, { roomNumber, bme680, pzem, mq2, battery, re
     for (const { keys, exts } of relayMap) {
       const val = keys.map((k) => relays[k]).find((v) => v !== undefined);
       if (isRelaySettling(String(room.number), keys[0])) continue; // dashboard command still in flight
+      // GPIO 22 is shared with BME680 I2C SCL: when BME680 is online, its pull-up holds GPIO 22 HIGH,
+      // so ignore telemetry for parlor_tv and preserve the dashboard-controlled state instead.
+      if (keys[0] === 'parlor_tv' && bmeIsOnline) {
+        for (const ext of exts) {
+          const dev = byExternal.get(ext);
+          if (dev) await Device.updateState(dev.id, { online: true, last_seen_at: now });
+        }
+        continue;
+      }
       if (val !== undefined) {
         for (const ext of exts) {
           const dev = byExternal.get(ext);

@@ -77,15 +77,29 @@ async function ensureRoomDevices(room, adapterId, deviceIp = null, trx = db) {
         last_seen_at: new Date(),
       }).onConflict('device_id').ignore();
       dev = await trx('devices').where({ id }).first();
-    } else if (deviceIp) {
-      let existingCaps = dev.capabilities;
-      if (typeof existingCaps === 'string') {
-        try { existingCaps = JSON.parse(existingCaps); } catch { }
+    } else {
+      const patch = {};
+      if (!dev.is_active) {
+        patch.is_active = true;
+        dev.is_active = true;
       }
-      if (!existingCaps?.ip || existingCaps.ip !== deviceIp) {
-        const updated = JSON.stringify({ ...(existingCaps || {}), ip: deviceIp });
-        await trx('devices').where({ id: dev.id }).update({ capabilities: updated });
-        dev.capabilities = updated;
+      if (dev.room_id !== room.id) {
+        patch.room_id = room.id;
+        dev.room_id = room.id;
+      }
+      if (deviceIp) {
+        let existingCaps = dev.capabilities;
+        if (typeof existingCaps === 'string') {
+          try { existingCaps = JSON.parse(existingCaps); } catch { }
+        }
+        if (!existingCaps?.ip || existingCaps.ip !== deviceIp) {
+          const updated = JSON.stringify({ ...(existingCaps || {}), ip: deviceIp });
+          patch.capabilities = updated;
+          dev.capabilities = updated;
+        }
+      }
+      if (Object.keys(patch).length > 0) {
+        await trx('devices').where({ id: dev.id }).update(patch);
       }
     }
     devices.push(dev);

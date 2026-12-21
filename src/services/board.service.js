@@ -81,10 +81,11 @@ export async function computeRoomSummaries({ roomIds, floor, roomType, hotelId }
     // manually added duplicates (`thermostat-ac-106`, `light-bedside-106`) would otherwise win and
     // make the tiles show stale state.
     const byExt = (key) => devs.find((d) => d.external_id === `${key}-${r.number}`);
+    const isParlorDev = (d) => Boolean(d.external_id?.startsWith('parlor_'));
     const relayLight = byExt('light');
-    const acDev = byExt('ac') || devs.find((d) => d.type === 'thermostat' || d.external_id?.includes('ac'));
-    const tvDev = byExt('tv') || devs.find((d) => d.type === 'tv' || d.external_id?.includes('tv'));
-    const fridgeDev = byExt('fridge') || devs.find((d) => d.external_id?.includes('fridge') || d.name?.toLowerCase().includes('fridge'));
+    const acDev = byExt('ac') || devs.find((d) => !isParlorDev(d) && (d.type === 'thermostat' || d.external_id?.includes('ac')));
+    const tvDev = byExt('tv') || devs.find((d) => !isParlorDev(d) && (d.type === 'tv' || d.external_id?.includes('tv')));
+    const fridgeDev = byExt('fridge') || devs.find((d) => !isParlorDev(d) && (d.external_id?.includes('fridge') || d.name?.toLowerCase().includes('fridge')));
     const parlorLightDev = byExt('parlor_light');
     const parlorAcDev = byExt('parlor_ac');
     const parlorTvDev = byExt('parlor_tv');

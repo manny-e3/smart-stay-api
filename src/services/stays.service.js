@@ -178,9 +178,11 @@ export async function upsertGuest(trx, input, { pmsConnectionId = null } = {}) {
   return Guest.create(fields, trx);
 }
 
-const publish = (stayId, action, roomIds = []) => {
-  bus.publish(EVENTS.STAY_CHANGED, { stayId, action });
-  for (const roomId of new Set(roomIds.filter(Boolean))) bus.publish(EVENTS.ROOM_CHANGED, { roomId });
+const publish = (stayId, action, roomIds = [], extra = {}) => {
+  bus.publish(EVENTS.STAY_CHANGED, { stayId, action, ...extra });
+  const uniqueRooms = [...new Set(roomIds.filter(Boolean))];
+  for (const roomId of uniqueRooms) bus.publish(EVENTS.ROOM_CHANGED, { roomId });
+  if (uniqueRooms.length === 0) bus.publish(EVENTS.BOARD_CHANGED, {});
 };
 
 /**
@@ -320,8 +322,10 @@ export async function createStay(input, actor) {
         if (!room?.room_type_id) throw err;
       }
     }
+    const resolvedHotelId = actor.hotelId ?? room?.hotel_id ?? 1;
     const stayId = await Stay.create(
       {
+        hotel_id: resolvedHotelId,
         reference: input.reference || (await uniqueReference(trx)),
         source: actor.type === 'pms' ? 'pms' : 'manual',
         pms_connection_id: pmsConnectionId,
@@ -348,7 +352,8 @@ export async function createStay(input, actor) {
     return stayId;
   });
 
-  publish(id, 'created', [input.roomId]);
+  const stayHotelId = actor.hotelId ?? 1;
+  publish(id, 'created', [input.roomId], { hotelId: stayHotelId, actorType: actor.type });
   if (input.checkInNow) return checkIn(id, { roomId: input.roomId }, actor);
 
   // A reservation gets guest app access codes straight away, so the guest can sign in.

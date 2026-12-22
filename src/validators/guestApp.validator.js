@@ -45,6 +45,7 @@ export const resetPasswordBody = z.object({
 /** POST /guest/bookings */
 export const bookingBody = z.object({
   hotelId: z.coerce.number().int().positive().optional(),
+  roomId: z.coerce.number().int().positive().optional(),
   roomType: z.string().trim().min(1).max(80),
   arrival: z.string().trim().min(10),
   departure: z.string().trim().min(10),

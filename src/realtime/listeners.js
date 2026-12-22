@@ -94,7 +94,19 @@ async function pushGuestRequest(request) {
 }
 
 async function onStayChanged(e) {
-  emitToPermission('stays:read', 'stay:updated', e);
+  emitToPermission('stays:read', 'stay:updated', e, e.hotelId ?? null);
+  if (e.action === 'created' && e.actorType === 'guest') {
+    emitToPermission(
+      'stays:read',
+      'notification',
+      {
+        title: 'New Mobile Reservation',
+        body: 'A guest just booked a room from the mobile app.',
+        data: { stayId: e.stayId, action: e.action },
+      },
+      e.hotelId ?? null,
+    );
+  }
   if (e.action === 'checked_out' || e.action === 'guest_access_reset') {
     emitToStay(e.stayId, 'session:ended', { reason: e.action });
     disconnectStay(e.stayId);

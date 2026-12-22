@@ -26,10 +26,13 @@ function assertRange(q) {
 
 const METER_ONLINE_MS = 90 * 1000; // same window the room board uses for hubs
 
-/** Meters installed, how many reported in the last 90 s, and their combined power draw right now. */
+/** Meters installed, how many reported in the last 90 s, their combined power draw, and live voltage. */
 export function summarizeMeters(rows, now = Date.now()) {
   let online = 0;
   let watts = 0;
+  let voltageSum = 0;
+  let voltageCount = 0;
+  let currentSum = 0;
   for (const m of rows) {
     const seen = m.last_seen_at ? new Date(m.last_seen_at).getTime() : 0;
     if (!m.online || now - seen > METER_ONLINE_MS) continue;
@@ -40,8 +43,22 @@ export function summarizeMeters(rows, now = Date.now()) {
     }
     const w = Number(state?.power);
     if (Number.isFinite(w) && w > 0) watts += w;
+    const v = Number(state?.voltage);
+    if (Number.isFinite(v) && v > 0) {
+      voltageSum += v;
+      voltageCount += 1;
+    }
+    const c = Number(state?.current);
+    if (Number.isFinite(c) && c > 0) currentSum += c;
   }
-  return { total: rows.length, online, liveKw: round(watts / 1000) };
+  const liveVoltage = voltageCount > 0 ? Math.round((voltageSum / voltageCount) * 10) / 10 : null;
+  return {
+    total: rows.length,
+    online,
+    liveKw: round(watts / 1000),
+    liveVoltage,
+    liveCurrent: round(currentSum),
+  };
 }
 
 /** Energy use grouped by room or floor over hour/day/month buckets, plus the top 10 rooms. */

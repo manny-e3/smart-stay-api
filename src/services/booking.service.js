@@ -119,9 +119,51 @@ const TAX_RATE = 0.12;
 const clampDiscount = (v) => Math.min(90, Math.max(0, Number(v) || 0));
 const applyDiscount = (rate, pct) => Math.round(rate * (1 - pct / 100) * 100) / 100;
 
-/** The catalog with prices taken from the hotel's room types where they are set. */
-export async function getCatalog(hotelId = null) {
-  const [roomsCount, roomTypes, options] = await Promise.all([Room.countActive(hotelId), Room.allRoomTypes(hotelId), paymentOptions(hotelId ?? 1)]);
+function parseRoomImages(images) {
+  if (Array.isArray(images)) return images.filter(Boolean);
+  if (typeof images === 'string') {
+    try {
+      const parsed = JSON.parse(images);
+      return Array.isArray(parsed) ? parsed.filter(Boolean) : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
+function resolveAbsoluteUrl(url, baseUrl) {
+  if (!url) return null;
+  if (/^https?:\/\//i.test(url)) return url;
+  if (!baseUrl) return url;
+  return `${baseUrl.replace(/\/+$/, '')}${url.startsWith('/') ? '' : '/'}${url}`;
+}
+
+function templateForRoomType(typeName) {
+  const wanted = String(typeName || '').toLowerCase();
+  return (
+    LUXURY_SUITES_CATALOG.find(
+      (s) =>
+        s.roomType.toLowerCase() === wanted ||
+        s.name.toLowerCase().includes(wanted) ||
+        wanted.includes(s.roomType.toLowerCase()),
+    ) || LUXURY_SUITES_CATALOG[LUXURY_SUITES_CATALOG.length - 1]
+  );
+}
+
+/**
+ * Returns ALL available rooms for the hotel (filtered by arrival/departure when provided).
+ * Falls back to the room-type catalog only if the hotel has no active rooms yet.
+ */
+export async function getCatalog(hotelId = null, { arrival = null, departure = null, baseUrl = '' } = {}) {
+  const effectiveHotelId = hotelId ?? 1;
+  const [rooms, roomTypes, options] = await Promise.all([
+    Room.listForBoard({ hotelId: effectiveHotelId }),
+    Room.allRoomTypes(effectiveHotelId),
+    paymentOptions(effectiveHotelId),
+  ]);
+
+  const rtById = new Map(roomTypes.map((rt) => [rt.id, rt]));
   const priceMap = {};
   const discountMap = {};
   for (const rt of roomTypes) {
@@ -129,16 +171,69 @@ export async function getCatalog(hotelId = null) {
     discountMap[rt.name.toLowerCase()] = clampDiscount(rt.discount_percent);
   }
 
-  const catalog = LUXURY_SUITES_CATALOG.map((item) => {
-    const matchedPrice = priceMap[item.roomType.toLowerCase()] ?? priceMap[item.name.toLowerCase()] ?? priceMap[item.code.toLowerCase()];
-    const basePrice = matchedPrice !== undefined ? matchedPrice : item.basePrice;
-    const discountPercent = discountMap[item.roomType.toLowerCase()] ?? discountMap[item.name.toLowerCase()] ?? discountMap[item.code.toLowerCase()] ?? 0;
-    // basePrice is the normal nightly rate; price is what the guest pays per night after the admin's discount.
-    return { ...item, currency: options.currency, basePrice, discountPercent, price: applyDiscount(basePrice, discountPercent) };
-  });
+  let checkFrom = arrival ? new Date(arrival) : null;
+  let checkTo = departure ? new Date(departure) : null;
+  if (!checkFrom || isNaN(checkFrom.getTime()) || !checkTo || isNaN(checkTo.getTime()) || checkTo <= checkFrom) {
+    checkFrom = new Date();
+    checkTo = new Date(checkFrom.getTime() + 86_400_000);
+  }
+
+  let catalog = [];
+  if (rooms.length > 0) {
+    const availabilityChecks = await Promise.all(
+      rooms.map(async (r) => ({ room: r, overlap: await Stay.findOverlap(null, r.id, checkFrom, checkTo) })),
+    );
+    const availableRooms = availabilityChecks
+      .filter((x) => !x.overlap)
+      .map((x) => x.room)
+      .sort((a, b) => (a.floor_number ?? 0) - (b.floor_number ?? 0) || String(a.number).localeCompare(String(b.number), undefined, { numeric: true }));
+
+    catalog = availableRooms.map((r) => {
+      const rt = r.type_id ? rtById.get(r.type_id) : null;
+      const typeName = r.type_name || rt?.name || 'Standard';
+      const tpl = templateForRoomType(typeName);
+      const rawPrice = r.base_price ?? r.type_base_price ?? rt?.base_price ?? tpl.basePrice;
+      const basePrice = Number(rawPrice);
+      const discountPercent = clampDiscount(rt?.discount_percent ?? discountMap[typeName.toLowerCase()] ?? 0);
+      const roomImgs = parseRoomImages(r.images).map((u) => resolveAbsoluteUrl(u, baseUrl)).filter(Boolean);
+      const primaryImg = resolveAbsoluteUrl(r.imageUrl, baseUrl) || roomImgs[0] || tpl.imageUrl;
+      const allImgs = [primaryImg, ...roomImgs.filter((u) => u !== primaryImg)];
+
+      return {
+        id: r.id,
+        roomId: r.id,
+        roomNumber: String(r.number),
+        floor: r.floor_number ?? null,
+        name: `Room ${r.number} · ${typeName}`,
+        code: `room_${r.id}`,
+        roomType: typeName,
+        badge: r.floor_number != null ? `Floor ${r.floor_number} · ${typeName}` : typeName,
+        tagline: rt?.description || tpl.tagline,
+        currency: options.currency,
+        basePrice,
+        discountPercent,
+        price: applyDiscount(basePrice, discountPercent),
+        sizeM2: tpl.sizeM2,
+        maxOccupancy: rt?.max_occupancy || tpl.maxOccupancy,
+        bedType: tpl.bedType,
+        view: r.floor_name ? `${r.floor_name} · ${tpl.view}` : tpl.view,
+        imageUrl: primaryImg,
+        images: allImgs.length ? allImgs : tpl.images,
+        features: tpl.features,
+      };
+    });
+  } else {
+    catalog = LUXURY_SUITES_CATALOG.map((item) => {
+      const matchedPrice = priceMap[item.roomType.toLowerCase()] ?? priceMap[item.name.toLowerCase()] ?? priceMap[item.code.toLowerCase()];
+      const basePrice = matchedPrice !== undefined ? matchedPrice : item.basePrice;
+      const discountPercent = discountMap[item.roomType.toLowerCase()] ?? discountMap[item.name.toLowerCase()] ?? discountMap[item.code.toLowerCase()] ?? 0;
+      return { ...item, currency: options.currency, basePrice, discountPercent, price: applyDiscount(basePrice, discountPercent) };
+    });
+  }
+
   return {
     catalog,
-    availableRoomsCount: roomsCount || 12,
+    availableRoomsCount: catalog.length,
     taxesPercent: TAX_RATE * 100,
     checkInTime: '15:00',
     checkOutTime: '12:00',
@@ -170,11 +265,21 @@ export async function quoteBooking(body) {
   const nights = Math.max(1, Math.round((departureDate.getTime() - arrivalDate.getTime()) / 86_400_000));
 
   const hotelId = body.hotelId ?? null;
+  const chosenRoom = body.roomId ? await Room.findActive(body.roomId) : null;
+  const effectiveHotelId = hotelId ?? chosenRoom?.hotel_id ?? null;
+  const allTypes = await Room.allRoomTypes(effectiveHotelId);
   const wanted = body.roomType.toLowerCase();
-  const matchedDb = (await Room.allRoomTypes(hotelId)).find((rt) => rt.name.toLowerCase() === wanted || wanted.includes(rt.name.toLowerCase()) || rt.name.toLowerCase().includes(wanted));
+  const matchedDb =
+    (chosenRoom?.room_type_id ? allTypes.find((rt) => rt.id === chosenRoom.room_type_id) : null) ||
+    allTypes.find((rt) => rt.name.toLowerCase() === wanted || wanted.includes(rt.name.toLowerCase()) || rt.name.toLowerCase().includes(wanted));
   const matchedSuite = LUXURY_SUITES_CATALOG.find((s) => s.roomType.toLowerCase() === wanted || s.name.toLowerCase().includes(wanted) || s.code === body.roomType) || LUXURY_SUITES_CATALOG[0];
 
-  const originalRate = matchedDb?.base_price != null ? Number(matchedDb.base_price) : matchedSuite.basePrice;
+  const originalRate =
+    chosenRoom?.base_price != null
+      ? Number(chosenRoom.base_price)
+      : matchedDb?.base_price != null
+        ? Number(matchedDb.base_price)
+        : matchedSuite.basePrice;
   const discountPercent = clampDiscount(matchedDb?.discount_percent);
   const ratePerNight = applyDiscount(originalRate, discountPercent);
   const subtotal = ratePerNight * nights;
@@ -182,7 +287,8 @@ export async function quoteBooking(body) {
   const totalAmount = Math.round((subtotal + taxes) * 100) / 100;
 
   return {
-    hotelId: hotelId ?? matchedDb?.hotel_id ?? 1,
+    hotelId: effectiveHotelId ?? matchedDb?.hotel_id ?? 1,
+    roomId: chosenRoom?.id ?? null,
     arrival: arrivalDate.toISOString(),
     departure: departureDate.toISOString(),
     nights,
@@ -195,18 +301,29 @@ export async function quoteBooking(body) {
     subtotal,
     taxes,
     totalAmount,
-    currency: (await getSettings()).booking_currency,
+    currency: (await getSettings(effectiveHotelId ?? 1)).booking_currency,
   };
 }
 
 const suiteFor = (quote) => LUXURY_SUITES_CATALOG.find((s) => s.code === quote.suiteCode) || LUXURY_SUITES_CATALOG[0];
-const roomTypeFor = async (quote) => (quote.roomTypeId ? (await Room.allRoomTypes()).find((rt) => rt.id === quote.roomTypeId) : null);
+const roomTypeFor = async (quote) => (quote.roomTypeId ? (await Room.allRoomTypes(quote.hotelId ?? null)).find((rt) => rt.id === quote.roomTypeId) : null);
 
-/** Throws if a booking that wants instant access has no free room. Checked before taking money. */
+/** Throws if the chosen room or suite type has no free room for the dates. Checked before taking money. */
 export async function assertBookable(body, quote) {
+  const arrivalDate = new Date(quote.arrival);
+  const departureDate = new Date(quote.departure);
+  const requestedRoomId = body.roomId ?? quote.roomId ?? null;
+  if (requestedRoomId) {
+    const room = await Room.findActive(requestedRoomId);
+    if (!room) throw conflict('The selected room is no longer available. Please choose another room.');
+    if (await Stay.findOverlap(null, room.id, arrivalDate, departureDate)) {
+      throw conflict(`Room ${room.number} is already booked for those dates. Please choose another room.`);
+    }
+    return;
+  }
   if (body.instantAccess === false) return;
   const hotelId = body.hotelId ?? quote.hotelId ?? null;
-  const room = await findFreeRoom(await roomTypeFor(quote), suiteFor(quote), new Date(quote.arrival), new Date(quote.departure), hotelId);
+  const room = await findFreeRoom(await roomTypeFor(quote), suiteFor(quote), arrivalDate, departureDate, hotelId);
   if (!room) throw conflict('All suites are currently occupied for the selected dates. Please choose alternative dates.');
 }
 
@@ -265,9 +382,18 @@ export async function fulfilBooking(body, quote, payment, meta) {
     .join(' | ');
 
   let assignedRoom = null;
-  if (grantAccess) {
+  const requestedRoomId = body.roomId ?? quote.roomId ?? null;
+  if (requestedRoomId) {
+    const candidate = await Room.findActive(requestedRoomId);
+    if (candidate && !(await Stay.findOverlap(null, candidate.id, arrivalDate, departureDate))) {
+      assignedRoom = candidate;
+    } else if (grantAccess) {
+      throw conflict('The selected room was just booked by another guest. Please choose another room.');
+    }
+  }
+  if (!assignedRoom) {
     assignedRoom = await findFreeRoom(await roomTypeFor(quote), suite, arrivalDate, departureDate, body.hotelId ?? quote.hotelId ?? null);
-    if (!assignedRoom) throw conflict('All suites are currently occupied for the selected dates.');
+    if (grantAccess && !assignedRoom) throw conflict('All suites are currently occupied for the selected dates.');
   }
 
   const result = await createStay(

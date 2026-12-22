@@ -29,7 +29,7 @@ export async function seed(knex) {
     });
     console.log(`Created platform super_admin: ${superEmail} (change password after first login).`);
   }
-
+  //test
   for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
     await knex('settings').insert({ hotel_id: 1, key, value: JSON.stringify(value) }).onConflict(['hotel_id', 'key']).ignore();
   }

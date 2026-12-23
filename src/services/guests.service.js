@@ -1,6 +1,7 @@
 import { transaction } from '../config/db.js';
 import * as Guest from '../models/guest.model.js';
 import * as Stay from '../models/stay.model.js';
+import * as Folio from '../models/folio.model.js';
 import * as GuestAccess from '../models/guestAccess.model.js';
 import { recordAudit } from './audit.service.js';
 import { badRequest, conflict, notFound } from '../utils/errors.js';
@@ -40,12 +41,26 @@ export async function listGuests(filters) {
 export async function getGuest(id, hotelId = null) {
   const guest = await Guest.findById(id);
   if (!guest || (hotelId != null && guest.hotel_id !== hotelId)) throw notFound('Guest');
-  const stays = await Stay.listForGuest(id);
+  const [stays, rawCharges] = await Promise.all([Stay.listForGuest(id), Folio.chargesForGuest(id)]);
+  const consumption = rawCharges.map((c) => ({
+    id: c.id,
+    folioId: c.folio_id,
+    folioNumber: c.folio_number,
+    folioStatus: c.folio_status,
+    roomNumber: c.room_number || null,
+    chargeType: c.charge_type,
+    description: c.description,
+    amount: Number(c.amount || 0),
+    taxAmount: Number(c.tax_amount || 0),
+    total: Number((Number(c.amount || 0) + Number(c.tax_amount || 0)).toFixed(2)),
+    currency: c.currency || 'NGN',
+    createdAt: c.created_at,
+  }));
   // The ID photo is private: staff get a signed link that expires after 15 minutes.
   const identity = guest.id_document_key
     ? { type: guest.id_document_type, uploadedAt: guest.id_document_uploaded_at, url: signPath(`/media/guest-ids/${id}`, 900) }
     : null;
-  return { ...toGuest(guest), identity, stays: stays.map(toStay) };
+  return { ...toGuest(guest), identity, stays: stays.map(toStay), consumption };
 }
 
 export async function createGuest(input, actor) {

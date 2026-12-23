@@ -69,3 +69,28 @@ export function payments(folioId) {
 export function chargesSince(since) {
   return db('folio_charges').where('created_at', '>=', since);
 }
+
+/** All folio charges for a guest across their stays, newest first (for the guest dossier). */
+export function chargesForGuest(guestId) {
+  return db('folio_charges as fc')
+    .join('folios as f', 'f.id', 'fc.folio_id')
+    .leftJoin('stays as s', 's.id', 'f.stay_id')
+    .leftJoin('rooms as r', 'r.id', 's.room_id')
+    .where('f.guest_id', guestId)
+    .select(
+      'fc.id',
+      'fc.folio_id',
+      'fc.charge_type',
+      'fc.description',
+      'fc.amount',
+      'fc.tax_amount',
+      'fc.created_at',
+      'f.folio_number',
+      'f.status as folio_status',
+      'f.currency',
+      'f.balance as folio_balance',
+      'r.number as room_number',
+    )
+    .orderBy('fc.created_at', 'desc')
+    .limit(100);
+}

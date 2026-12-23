@@ -356,7 +356,15 @@ export async function importMenu({ rows }) {
     const catName = (r.category || (section === 'drinks' ? 'Drinks' : 'Food')).trim();
     const key = `${section}:${catName.toLowerCase()}`;
     if (!cats.has(key)) cats.set(key, await RS.createCategory({ outlet_id: out.id, name: catName, section, display_order: cats.size, is_active: true }));
-    const fields = itemFields({ name: r.name, description: r.description, price: r.price, taxRate: r.taxRate, categoryId: cats.get(key), isAvailable: r.isAvailable ?? true });
+    const fields = itemFields({
+      name: r.name,
+      description: r.description,
+      price: r.price,
+      taxRate: r.taxRate,
+      categoryId: cats.get(key),
+      isAvailable: r.isAvailable ?? true,
+      ...(r.imageUrl !== undefined && { imageUrl: r.imageUrl }),
+    });
     const existing = await RS.findMenuItemByName(out.id, r.name);
     if (existing) {
       await RS.updateMenuItem(existing.id, fields);

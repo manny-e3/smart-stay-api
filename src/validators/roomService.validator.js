@@ -83,6 +83,7 @@ export const importBody = z.object({
         price,
         taxRate: taxRate.optional(),
         isAvailable: z.boolean().optional(),
+        imageUrl: imageUrl.optional(),
       }),
     )
     .min(1, 'The file has no menu items')

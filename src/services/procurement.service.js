@@ -7,9 +7,10 @@ import { badRequest, notFound } from '../utils/errors.js';
 
 export const listVendors = (hotelId = null) => Procurement.listActiveVendors(hotelId);
 
-export async function createVendor({ companyName, contactName, email, phone, taxId, paymentTerms, address }) {
+export async function createVendor({ companyName, contactName, email, phone, taxId, paymentTerms, address }, hotelId = 1) {
   if (!companyName) throw badRequest('companyName is required');
   const id = await Procurement.createVendor({
+    hotel_id: hotelId ?? 1,
     company_name: companyName,
     contact_name: contactName || null,
     email: email || null,
@@ -30,7 +31,7 @@ export async function getOrder(id) {
 }
 
 /** items: [{ itemId, orderedQuantity, unitPrice }] */
-export async function createOrder({ vendorId, expectedDeliveryDate, notes, items = [] }, staffId) {
+export async function createOrder({ vendorId, expectedDeliveryDate, notes, items = [] }, staffId, hotelId = 1) {
   if (!vendorId || !items.length) throw badRequest('vendorId and at least one item required');
   const poNumber = `PO-${Date.now().toString().slice(-6)}`;
   let totalAmount = 0;
@@ -43,6 +44,7 @@ export async function createOrder({ vendorId, expectedDeliveryDate, notes, items
   return transaction(async (trx) => {
     const poId = await Procurement.createOrder(
       {
+        hotel_id: hotelId ?? 1,
         po_number: poNumber,
         vendor_id: vendorId,
         status: 'ordered',

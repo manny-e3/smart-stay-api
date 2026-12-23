@@ -9,7 +9,7 @@ export async function listVendors(req, res) {
 
 /** POST /admin/procurement/vendors */
 export async function createVendor(req, res) {
-  res.status(201).json({ success: true, data: await procurementService.createVendor(req.body) });
+  res.status(201).json({ success: true, data: await procurementService.createVendor(req.body, req.hotelId ?? 1) });
 }
 
 /** GET /admin/procurement/orders?status= */
@@ -19,7 +19,7 @@ export async function listOrders(req, res) {
 
 /** POST /admin/procurement/orders */
 export async function createOrder(req, res) {
-  res.status(201).json({ success: true, data: await procurementService.createOrder(req.body, staffId(req)) });
+  res.status(201).json({ success: true, data: await procurementService.createOrder(req.body, staffId(req), req.hotelId ?? 1) });
 }
 
 /** GET /admin/procurement/orders/:id */

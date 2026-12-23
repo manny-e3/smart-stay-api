@@ -48,7 +48,7 @@ export async function pay(req, res) {
 /** POST /admin/pos/orders/:id/charge-to-room */
 export async function chargeToRoom(req, res) {
   const { order, folio } = await posService.chargeToRoom(req.params.id, req.body, staffId(req));
-  res.json({ success: true, message: `Charged $${order.total_amount} to Room Folio ${folio.folio_number}` });
+  res.json({ success: true, message: `Charged ₦${Number(order.total_amount).toLocaleString('en-NG')} to Room Folio ${folio.folio_number}` });
 }
 
 /** GET /admin/pos/reports/daily-z */

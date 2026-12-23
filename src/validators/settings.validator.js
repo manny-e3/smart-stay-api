@@ -36,7 +36,7 @@ export const settingsSchema = z
     guest_app_login_url: z.string().trim().min(1).max(300),
     guest_commands_per_minute: z.number().int().min(5).max(600),
     apply_guest_preferences_on_check_in: z.boolean(),
-    booking_currency: z.enum(['NGN', 'USD', 'GHS', 'KES', 'ZAR', 'EUR', 'GBP', 'XOF', 'UGX', 'TZS', 'RWF']),
+    booking_currency: z.enum(['NGN']),
     pay_at_hotel_enabled: z.boolean(),
   })
   .strict()

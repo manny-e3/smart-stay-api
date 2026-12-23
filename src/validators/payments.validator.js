@@ -18,7 +18,7 @@ export const testGatewayBody = z.object({ secretKey: z.string().trim().max(255).
 /** PUT /admin/payments/settings */
 export const paymentSettingsBody = z
   .object({
-    currency: z.enum(['NGN', 'USD', 'GHS', 'KES', 'ZAR', 'EUR', 'GBP', 'XOF', 'UGX', 'TZS', 'RWF']).optional(),
+    currency: z.enum(['NGN']).optional(),
     payAtHotelEnabled: z.boolean().optional(),
   })
   .strict();

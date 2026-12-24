@@ -17,11 +17,10 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
   if (env.voice.geminiApiKey) {
     const candidates = [
       ...new Set([
-        env.voice.geminiModel || 'gemini-3.8-flash',
-        'gemini-3.5-flash-lite',
-        'gemini-3.5-flash',
-        'gemini-3.8-flash-lite',
-        'gemini-3.8-flash',
+        env.voice.geminiModel || 'gemini-2.5-flash-lite',
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-2.0-flash',
       ]),
     ];
     let lastError = 'Gemini transcription failed';
@@ -31,6 +30,7 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           contents: [
             {
@@ -40,6 +40,7 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
               ],
             },
           ],
+          generationConfig: { maxOutputTokens: 64, temperature: 0 },
         }),
       });
       const json = await res.json().catch(() => ({}));
@@ -73,6 +74,7 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
     const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${env.voice.openaiApiKey}` },
+      signal: AbortSignal.timeout(10000),
       body: form,
     });
     const json = await res.json().catch(() => ({}));
@@ -115,40 +117,42 @@ function answerWithoutRoom(speech) {
   return { action: 'no_active_room', speechReply: 'You are not checked into an active room suite yet. Once you link your stay, you can control your lights, climate, and TV via voice!' };
 }
 
-async function climate(speech, command, thermostat) {
+async function climate(speech, command, thermostat, zoneLabel = '') {
+  const prefix = zoneLabel ? `${zoneLabel} ` : '';
   const numMatch = speech.match(/\b([1-3][0-9])\b/);
   if (has(speech, ['off', 'stop', 'standby'])) {
     await command(thermostat, { power: false });
-    return { action: 'climate_off', speechReply: 'Air conditioning turned off.' };
+    return { action: 'climate_off', speechReply: `${prefix}Air conditioning turned off.` };
   }
   if (speech.includes('eco')) {
     await command(thermostat, { power: true, mode: 'auto' });
-    return { action: 'climate_eco', speechReply: 'Eco comfort mode activated for your suite climate.' };
+    return { action: 'climate_eco', speechReply: `Eco comfort mode activated for ${zoneLabel ? `the ${zoneLabel.toLowerCase()}` : 'your suite'}.` };
   }
   if (numMatch && thermostat) {
     const targetC = parseInt(numMatch[1], 10);
     await command(thermostat, { power: true, setpoint: targetC });
-    return { action: 'climate_setpoint', speechReply: `I have adjusted your suite climate setpoint to ${targetC}°C.`, executedDetails: { setpoint: targetC } };
+    return { action: 'climate_setpoint', speechReply: `${prefix}Climate setpoint adjusted to ${targetC}°C.`, executedDetails: { setpoint: targetC } };
   }
   if (has(speech, ['cooler', 'cold', 'lower'])) {
     await command(thermostat, { power: true, setpoint: 20 });
-    return { action: 'climate_cooler', speechReply: 'Adjusted the room temperature cooler to 20°C.' };
+    return { action: 'climate_cooler', speechReply: `${prefix}Temperature lowered to 20°C.` };
   }
   if (has(speech, ['warmer', 'warm', 'higher'])) {
     await command(thermostat, { power: true, setpoint: 24 });
-    return { action: 'climate_warmer', speechReply: 'Adjusted the room temperature warmer to 24°C.' };
+    return { action: 'climate_warmer', speechReply: `${prefix}Temperature raised to 24°C.` };
   }
   await command(thermostat, { power: true, mode: 'cool' });
-  return { action: 'climate_on', speechReply: 'Suite climate control is active and cooling.' };
+  return { action: 'climate_on', speechReply: `${prefix}Air conditioning turned on.` };
 }
 
-async function lighting(speech, command, light) {
+async function lighting(speech, command, light, zoneLabel = '') {
+  const prefix = zoneLabel ? `${zoneLabel} ` : 'Suite ';
   const dimmable = Boolean(light?.capabilities?.dimmable);
   const withBrightness = (pct) => (dimmable ? { on: true, brightness: pct } : { on: true });
 
   if (has(speech, ['off', 'all off'])) {
     await command(light, { on: false });
-    return { action: 'lights_off', speechReply: 'All suite lights have been turned off.' };
+    return { action: 'lights_off', speechReply: `${prefix}lights turned off.` };
   }
   if (has(speech, ['cinema', 'movie'])) {
     await command(light, withBrightness(25));
@@ -170,10 +174,10 @@ async function lighting(speech, command, light) {
   if (pctMatch && light) {
     const brightness = parseInt(pctMatch[1], 10);
     await command(light, withBrightness(brightness));
-    return { action: 'lights_dim', speechReply: dimmable ? `Lighting adjusted to ${brightness}% brightness.` : 'Suite lights turned on.' };
+    return { action: 'lights_dim', speechReply: dimmable ? `${prefix}lighting adjusted to ${brightness}% brightness.` : `${prefix}lights turned on.` };
   }
   await command(light, { on: true });
-  return { action: 'lights_on', speechReply: 'Suite lights turned on.' };
+  return { action: 'lights_on', speechReply: `${prefix}lights turned on.` };
 }
 
 async function curtains(speech, command, curtain) {
@@ -185,30 +189,32 @@ async function curtains(speech, command, curtain) {
   return { action: 'curtains_open', speechReply: 'Opening motorized curtains to let in natural light.' };
 }
 
-async function television(speech, command, tv) {
+async function television(speech, command, tv, zoneLabel = '') {
+  const prefix = zoneLabel ? `${zoneLabel} ` : 'Smart ';
   if (speech.includes('off')) {
     await command(tv, { power: false });
-    return { action: 'tv_off', speechReply: 'Smart TV turned off.' };
+    return { action: 'tv_off', speechReply: `${prefix}TV turned off.` };
   }
   if (speech.includes('mute')) {
     await command(tv, { mute: true });
-    return { action: 'tv_mute', speechReply: 'Smart TV audio muted.' };
+    return { action: 'tv_mute', speechReply: `${prefix}TV audio muted.` };
   }
   if (speech.includes('unmute')) {
     await command(tv, { mute: false });
-    return { action: 'tv_unmute', speechReply: 'Smart TV audio unmuted.' };
+    return { action: 'tv_unmute', speechReply: `${prefix}TV audio unmuted.` };
   }
   await command(tv, { power: true });
-  return { action: 'tv_on', speechReply: 'Smart TV powered on.' };
+  return { action: 'tv_on', speechReply: `${prefix}TV powered on.` };
 }
 
-async function fridge(speech, command, fridgeDev) {
+async function fridge(speech, command, fridgeDev, zoneLabel = '') {
+  const prefix = zoneLabel ? `${zoneLabel} ` : 'Mini-bar ';
   if (has(speech, ['off', 'standby', 'stop'])) {
     await command(fridgeDev, { power: false });
-    return { action: 'fridge_off', speechReply: 'Mini-bar fridge switched to standby.' };
+    return { action: 'fridge_off', speechReply: `${prefix}fridge turned off.` };
   }
   await command(fridgeDev, { power: true });
-  return { action: 'fridge_on', speechReply: 'Mini-bar fridge cooling activated.' };
+  return { action: 'fridge_on', speechReply: `${prefix}fridge turned on.` };
 }
 
 /**
@@ -222,13 +228,23 @@ export async function handleVoiceCommand({ roomId, stayId, guestId }, speechText
   if (!roomId) return { noRoom: true, ...answerWithoutRoom(speech) };
 
   const devices = await listRoomDevices(roomId);
-  const relayPrefix = { light: 'light', thermostat: 'ac', tv: 'tv', other: 'fridge' };
-  const ofType = (type) => {
-    const prefix = relayPrefix[type];
-    const isExact = (d) => prefix && typeof d.externalId === 'string' && new RegExp(`^${prefix}-\\d+$`, 'i').test(d.externalId);
+  // Separate Bedroom vs Parlor by keywords ("parlor", "parlour", "living room", "sitting room", "lounge")
+  const wantsParlor = has(speech, ['parlor', 'parlour', 'living room', 'sitting room', 'lounge']);
+  const wantsBoth = has(speech, ['all lights', 'both lights', 'everything off', 'all off']);
+  const zoneLabel = wantsParlor ? 'Parlor' : '';
+
+  const relayPrefix = wantsParlor
+    ? { light: 'parlor_light', thermostat: 'parlor_ac', tv: 'parlor_tv', other: 'parlor_fridge' }
+    : { light: 'light', thermostat: 'ac', tv: 'tv', other: 'fridge' };
+
+  const ofType = (type, customPrefix = null) => {
+    const prefix = customPrefix || relayPrefix[type];
+    const isExact = (d) => prefix && typeof d.externalId === 'string' && new RegExp(`^${prefix}-[^-]+$`, 'i').test(d.externalId);
+    const isParlorDev = (d) => Boolean(d?.externalId?.toLowerCase().startsWith('parlor_') || d?.name?.toLowerCase().includes('parlor'));
     return (
       devices.find((d) => d.type === type && isExact(d)) ||
-      devices.find((d) => d.type === type && d.online !== false) ||
+      devices.find((d) => d.type === type && (wantsParlor ? isParlorDev(d) : !isParlorDev(d)) && d.online !== false) ||
+      devices.find((d) => d.type === type && (wantsParlor ? isParlorDev(d) : !isParlorDev(d))) ||
       devices.find((d) => d.type === type)
     );
   };
@@ -240,15 +256,24 @@ export async function handleVoiceCommand({ roomId, stayId, guestId }, speechText
 
   let result;
   if (has(speech, ['temperature', 'temp', 'ac', 'air condition', 'thermostat', 'cooler', 'warmer', 'degrees', 'celsius'])) {
-    result = await climate(speech, command, ofType('thermostat'));
+    result = await climate(speech, command, ofType('thermostat'), zoneLabel);
   } else if (has(speech, ['light', 'lights', 'lamp', 'scene', 'cinema', 'movie', 'relax', 'romantic', 'night', 'sleep', 'dim', 'bright'])) {
-    result = await lighting(speech, command, ofType('light'));
+    if (wantsBoth && !wantsParlor) {
+      const on = !has(speech, ['off', 'all off']);
+      await Promise.all([
+        command(ofType('light', 'light'), { on }),
+        command(ofType('light', 'parlor_light'), { on }),
+      ]);
+      result = { action: on ? 'lights_on' : 'lights_off', speechReply: on ? 'All bedroom and parlor lights turned on.' : 'All bedroom and parlor lights turned off.' };
+    } else {
+      result = await lighting(speech, command, ofType('light'), zoneLabel);
+    }
   } else if (has(speech, ['curtain', 'curtains', 'drapes', 'blinds', 'privacy glass', 'frost'])) {
     result = await curtains(speech, command, ofType('curtain'));
   } else if (has(speech, ['tv', 'television', 'netflix', 'spotify', 'volume', 'mute', 'unmute'])) {
-    result = await television(speech, command, ofType('tv'));
+    result = await television(speech, command, ofType('tv'), zoneLabel);
   } else if (has(speech, ['fridge', 'refrigerator', 'minibar', 'mini-bar', 'mini bar'])) {
-    result = await fridge(speech, command, ofType('other'));
+    result = await fridge(speech, command, ofType('other'), zoneLabel);
   } else if (has(speech, ['disturb', 'dnd'])) {
     if (has(speech, ['off', 'cancel', 'disable'])) {
       await setRoomStatus(guest, { dnd: false });

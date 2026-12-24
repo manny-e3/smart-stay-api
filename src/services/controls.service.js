@@ -40,10 +40,10 @@ const DEFAULT_CAPABILITIES = {
 // State fields the guest app may see, per type. Internal fields (e.g. guestOverrideAt) are hidden.
 const VISIBLE_STATE = {
   light: ['on', 'brightness'],
-  thermostat: ['power', 'mode', 'setpoint', 'fan', 'temperature', 'humidity'],
+  thermostat: ['power', 'on', 'mode', 'setpoint', 'fan', 'temperature', 'humidity'],
   curtain: ['position', 'moving'],
-  tv: ['power', 'volume', 'mute', 'channel', 'input'],
-  speaker: ['power', 'volume', 'playing', 'source'],
+  tv: ['power', 'on', 'volume', 'mute', 'channel', 'input'],
+  speaker: ['power', 'on', 'volume', 'playing', 'source'],
   other: ['power', 'on', 'setpoint', 'mode'],
 };
 
@@ -181,8 +181,11 @@ function toAdapterCommand(device, input) {
       const position = input.position ?? (input.action === 'open' ? 100 : input.action === 'close' ? 0 : state.position);
       return { command: { action: 'set_curtain', ...input }, state: { ...(position !== undefined ? { position } : {}), moving: false } };
     }
-    case 'tv':
-      return { command: { action: 'set_tv', ...input }, state: { ...input } };
+    case 'tv': {
+      const powerVal = input.power;
+      const next = { ...input, ...(powerVal !== undefined ? { on: powerVal, power: powerVal } : {}) };
+      return { command: { action: 'set_tv', ...next }, state: next };
+    }
     case 'speaker':
       return { command: { action: 'set_speaker', ...input }, state: { ...input } };
     case 'other': {

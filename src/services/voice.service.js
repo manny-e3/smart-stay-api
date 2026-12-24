@@ -4,6 +4,68 @@ import { createGuestRequest } from './requests.service.js';
 import { env } from '../config/env.js';
 import { AppError, badRequest } from '../utils/errors.js';
 
+const TRANSCRIBE_PROMPT = 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.';
+
+/** 3GP files start with an "ftyp" box whose brand is 3gp4/3gp5/3gp6/3gs7. */
+function looksLike3gp(buffer) {
+  if (!buffer || buffer.length < 12) return false;
+  return buffer.toString('latin1', 4, 8) === 'ftyp' && buffer.toString('latin1', 8, 11) === '3gp';
+}
+
+/**
+ * Asks Gemini for a transcript. Tries the configured model and then fallbacks. A request Gemini
+ * calls invalid is retried without the thinking setting (not every model accepts it) and, for
+ * .m4a recordings, labelled audio/aac (a type Gemini lists) instead of audio/mp4.
+ */
+async function transcribeWithGemini(buffer, mimeType) {
+  const models = [...new Set([env.voice.geminiModel, 'gemini-3.5-flash-lite', 'gemini-3.5-flash', 'gemini-3.8-flash'].filter(Boolean))];
+  const mimes = mimeType === 'audio/mp4' ? ['audio/mp4', 'audio/aac'] : [mimeType];
+  const data = buffer.toString('base64');
+  let lastError = 'Gemini transcription failed';
+
+  for (const model of models) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.voice.geminiApiKey)}`;
+    const attempts = [];
+    for (const mime of mimes) {
+      attempts.push({ mime, thinking: true }, { mime, thinking: false });
+    }
+    let modelGone = false;
+    for (const { mime, thinking } of attempts) {
+      let res;
+      try {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(20000),
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: TRANSCRIBE_PROMPT }, { inlineData: { mimeType: mime, data } }] }],
+            generationConfig: { maxOutputTokens: 64, temperature: 0, ...(thinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}) },
+          }),
+        });
+      } catch (err) {
+        lastError = err?.message || 'Gemini transcription timed out';
+        break; // timeout or network: try the next model
+      }
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
+        if (!text) throw badRequest('Could not hear any speech in the audio clip. Please try again.');
+        return text;
+      }
+      lastError = json.error?.message || `Gemini transcription failed (${res.status})`;
+      console.warn(`[voice] Gemini ${model} (${mime}${thinking ? ', thinkingBudget 0' : ''}, ${buffer.length} bytes) -> ${res.status}: ${lastError}`);
+      if (res.status === 400) continue; // try the request in another form
+      if (res.status === 401 || res.status === 403) throw new AppError(502, `Gemini API key rejected: ${lastError}`, 'TRANSCRIPTION_FAILED');
+      modelGone = true; // 404 (model retired), 429/5xx (busy): next model
+      break;
+    }
+    // Every form of the request was refused as invalid: the audio itself is the problem, and
+    // other models would refuse it too.
+    if (!modelGone) break;
+  }
+  throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
+}
+
 /**
  * Transcribes a short voice-command audio clip using Gemini (if GEMINI_API_KEY is set)
  * or OpenAI Whisper (if OPENAI_API_KEY is set).
@@ -14,96 +76,25 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
     cleanMime = 'audio/mp4';
   }
 
+  // Older app builds recorded AMR-NB in a .3gp file on Android. Neither Gemini nor Whisper reads
+  // that format, so say what to do instead of passing on the provider's "invalid argument".
+  if (/3gpp|amr/.test(cleanMime) || looksLike3gp(buffer)) {
+    throw new AppError(
+      415,
+      'This version of the app records voice in a format the assistant cannot read. Please update the SmartStay app, or type your command.',
+      'UNSUPPORTED_AUDIO_FORMAT'
+    );
+  }
+
   if (env.voice.geminiApiKey) {
-    const candidates = [
-      ...new Set([
-        env.voice.geminiModel || 'gemini-3.5-flash-lite',
-        'gemini-3.5-flash-lite',
-        'gemini-3.5-flash',
-        'gemini-3.8-flash',
-      ]),
-    ];
     let lastError = 'Gemini transcription failed';
-
-    for (const model of candidates) {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.voice.geminiApiKey)}`;
-      let res;
-      try {
-        res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(20000),
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
-                  { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
-                ],
-              },
-            ],
-            generationConfig: {
-              maxOutputTokens: 64,
-              temperature: 0,
-              thinkingConfig: { thinkingBudget: 0 },
-            },
-          }),
-        });
-      } catch (err) {
-        lastError = err?.message || 'Gemini transcription timed out';
-        continue;
-      }
-      const json = await res.json().catch(() => ({}));
-      if (res.ok) {
-        const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
-        if (!text) throw badRequest('Could not hear any speech in the audio clip. Please try again.');
-        return text;
-      }
-      lastError = json.error?.message || `Gemini transcription failed (${res.status})`;
-      // Retry without thinkingConfig if a model rejects that field
-      if (res.status === 400 && /thinking/i.test(lastError)) {
-        try {
-          const retry = await fetch(url, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: AbortSignal.timeout(20000),
-            body: JSON.stringify({
-              contents: [
-                {
-                  parts: [
-                    { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
-                    { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
-                  ],
-                },
-              ],
-              generationConfig: { maxOutputTokens: 64, temperature: 0 },
-            }),
-          });
-          const retryJson = await retry.json().catch(() => ({}));
-          if (retry.ok) {
-            const text = retryJson.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
-            if (!text) throw badRequest('Could not hear any speech in the audio clip. Please try again.');
-            return text;
-          }
-          lastError = retryJson.error?.message || lastError;
-        } catch (err) {
-          lastError = err?.message || lastError;
-        }
-      }
-      const transientOrUnsupported =
-        res.status === 429 ||
-        res.status === 503 ||
-        res.status === 404 ||
-        /high demand|overloaded|unavailable|no longer available|not found/i.test(lastError);
-      if (!transientOrUnsupported) {
-        if (!env.voice.openaiApiKey) throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
-        break;
-      }
+    try {
+      return await transcribeWithGemini(buffer, cleanMime);
+    } catch (err) {
+      if (err.status === 400 && err.code !== 'TRANSCRIPTION_FAILED') throw err; // e.g. no speech heard
+      lastError = err.message || lastError;
     }
-
-    if (!env.voice.openaiApiKey) {
-      throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
-    }
+    if (!env.voice.openaiApiKey) throw new AppError(502, lastError, 'TRANSCRIPTION_FAILED');
   }
 
   if (env.voice.openaiApiKey) {

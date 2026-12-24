@@ -17,9 +17,9 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
   if (env.voice.geminiApiKey) {
     const candidates = [
       ...new Set([
-        env.voice.geminiModel || 'gemini-3.8-flash',
-        'gemini-3.8-flash',
+        env.voice.geminiModel || 'gemini-3.8-flash-lite',
         'gemini-3.8-flash-lite',
+        'gemini-3.8-flash',
         'gemini-2.5-flash',
       ]),
     ];
@@ -27,22 +27,32 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
 
     for (const model of candidates) {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(env.voice.geminiApiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(10000),
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
-                { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
-              ],
+      let res;
+      try {
+        res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: AbortSignal.timeout(20000),
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
+                  { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
+                ],
+              },
+            ],
+            generationConfig: {
+              maxOutputTokens: 64,
+              temperature: 0,
+              thinkingConfig: { thinkingBudget: 0 },
             },
-          ],
-          generationConfig: { maxOutputTokens: 64, temperature: 0 },
-        }),
-      });
+          }),
+        });
+      } catch (err) {
+        lastError = err?.message || 'Gemini transcription timed out';
+        continue;
+      }
       const json = await res.json().catch(() => ({}));
       if (res.ok) {
         const text = json.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
@@ -50,6 +60,36 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
         return text;
       }
       lastError = json.error?.message || `Gemini transcription failed (${res.status})`;
+      // Retry without thinkingConfig if a model rejects that field
+      if (res.status === 400 && /thinking/i.test(lastError)) {
+        try {
+          const retry = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(20000),
+            body: JSON.stringify({
+              contents: [
+                {
+                  parts: [
+                    { text: 'Transcribe this spoken hotel room voice command into plain text. Return only the exact words spoken, with no extra commentary.' },
+                    { inlineData: { mimeType: cleanMime, data: buffer.toString('base64') } },
+                  ],
+                },
+              ],
+              generationConfig: { maxOutputTokens: 64, temperature: 0 },
+            }),
+          });
+          const retryJson = await retry.json().catch(() => ({}));
+          if (retry.ok) {
+            const text = retryJson.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join(' ').trim();
+            if (!text) throw badRequest('Could not hear any speech in the audio clip. Please try again.');
+            return text;
+          }
+          lastError = retryJson.error?.message || lastError;
+        } catch (err) {
+          lastError = err?.message || lastError;
+        }
+      }
       const transientOrUnsupported =
         res.status === 429 ||
         res.status === 503 ||

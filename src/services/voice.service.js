@@ -17,10 +17,10 @@ export async function transcribeAudio(buffer, mimeType = 'audio/mp4') {
   if (env.voice.geminiApiKey) {
     const candidates = [
       ...new Set([
-        env.voice.geminiModel || 'gemini-2.5-flash-lite',
-        'gemini-2.5-flash-lite',
+        env.voice.geminiModel || 'gemini-3.8-flash',
+        'gemini-3.8-flash',
+        'gemini-3.8-flash-lite',
         'gemini-2.5-flash',
-        'gemini-2.0-flash',
       ]),
     ];
     let lastError = 'Gemini transcription failed';

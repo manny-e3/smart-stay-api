@@ -19,14 +19,14 @@ export const outbox = { emails: [], webPush: [], guestPush: [] };
 let transporter = null;
 function mailer() {
   if (transporter) return transporter;
-  const isPort587 = Number(env.mail.port) === 587;
+  const port = Number(env.mail.port) || 587;
+  const secure = port === 465 ? true : port === 587 ? false : Boolean(env.mail.secure);
   transporter = env.mail.host
     ? nodemailer.createTransport({
         host: env.mail.host,
-        port: env.mail.port,
-        secure: isPort587 ? false : env.mail.secure,
+        port,
+        secure,
         auth: env.mail.user ? { user: env.mail.user, pass: (env.mail.password || '').replace(/^['"]|['"]$/g, '') } : undefined,
-        // Reuse one signed-in connection instead of a new TLS handshake + login per email
         pool: true,
         maxConnections: 2,
         // nodemailer's defaults (2 min connect, 10 min socket) can hang a caller for minutes
@@ -45,11 +45,27 @@ export async function sendEmail({ to, subject, text, html }) {
     outbox.emails.push({ to: recipients, subject, text, html });
     return;
   }
+
+  const mail = { from: env.mail.from, to: recipients.join(', '), subject, text, html };
   try {
-    await mailer().sendMail({ from: env.mail.from, to: recipients.join(', '), subject, text, html });
-    if (!env.mail.host) console.log(`[mail:dev] to=${recipients.join(',')} subject="${subject}"`);
+    await mailer().sendMail(mail);
+    if (!env.mail.host) console.log(`[mail:dev] (SMTP_HOST not set) to=${recipients.join(',')} subject="${subject}"`);
+    else console.log(`[mail] sent to=${recipients.join(',')} subject="${subject}"`);
   } catch (err) {
-    console.error('[mail] send failed:', err.message);
+    // Gmail & other SMTP servers drop idle pooled connections: reset pool and retry once
+    console.warn(`[mail] first attempt failed (${err.code || err.message}), retrying fresh connection...`);
+    try {
+      transporter?.close?.();
+    } catch {
+      /* ignore */
+    }
+    transporter = null;
+    try {
+      await mailer().sendMail(mail);
+      console.log(`[mail] sent on retry to=${recipients.join(',')} subject="${subject}"`);
+    } catch (retryErr) {
+      console.error(`[mail] send failed (host=${env.mail.host || 'none'} port=${env.mail.port}):`, retryErr.code || '', retryErr.message);
+    }
   }
 }
 

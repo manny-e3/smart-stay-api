@@ -38,6 +38,9 @@ export const DEFAULT_SETTINGS = {
   // Payments (gateway keys live in the payment_gateways table)
   booking_currency: (process.env.BOOKING_CURRENCY || 'NGN').toUpperCase(),
   pay_at_hotel_enabled: true,
+  // Per-hotel custom role -> allowed route prefixes overrides & custom role definitions
+  role_access: {},
+  custom_roles: [],
 };
 
 // Short cache so busy code (board, escalation) doesn't read the table every time,

@@ -38,6 +38,19 @@ export const settingsSchema = z
     apply_guest_preferences_on_check_in: z.boolean(),
     booking_currency: z.enum(['NGN']),
     pay_at_hotel_enabled: z.boolean(),
+    role_access: z.record(z.string(), z.array(z.string().trim().min(1).max(60)).max(40)).default({}),
+    custom_roles: z
+      .array(
+        z.object({
+          id: z.string().trim().min(2).max(60).regex(/^[a-z0-9_]+$/),
+          name: z.string().trim().min(2).max(80),
+          department: z.string().trim().max(80).default('General'),
+          description: z.string().trim().max(240).default(''),
+          baseRole: z.enum(['service', 'front_desk', 'maintenance', 'storekeeper', 'accountant', 'auditor', 'manager']).default('service'),
+        }),
+      )
+      .max(40)
+      .default([]),
   })
   .strict()
   .refine((s) => s.ac_min_temp < s.ac_max_temp, { message: 'ac_min_temp must be lower than ac_max_temp', path: ['ac_min_temp'] })

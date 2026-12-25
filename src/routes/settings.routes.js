@@ -7,6 +7,7 @@ import * as controller from '../controllers/settings.controller.js';
 /** Mounted at /admin/settings */
 const router = Router();
 
+router.get('/role-access', controller.roleAccess);
 router.get('/', authorize('settings:manage'), controller.get);
 router.put('/', authorize('settings:manage'), validate({ body: updateSettingsBody }), controller.update);
 

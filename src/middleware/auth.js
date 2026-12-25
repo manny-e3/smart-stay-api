@@ -1,9 +1,10 @@
 import { unauthorized, forbidden } from '../utils/errors.js';
-import { can } from '../config/permissions.js';
+import { can, ROLES } from '../config/permissions.js';
 import { getHotelPlan, planAllowsFeature, assertSubscriptionActive } from '../config/planFeatures.js';
 import { AppError } from '../utils/errors.js';
 import { resolveAccessToken } from '../services/auth.service.js';
 import { resolveGuestToken } from '../services/guestAuth.service.js';
+import { getSettings } from '../services/settings.service.js';
 
 const bearerToken = (req) => {
   const [scheme, token] = (req.get('authorization') || '').split(' ');
@@ -28,13 +29,19 @@ export async function authenticate(req, res, next) {
  * Staff routes: the signed-in staff member's role must have this permission.
  * A super_admin inspecting a specific hotel (via X-Hotel-Id) can access hotel-scoped routes too.
  */
-export const authorize = (permission) => (req, res, next) => {
+export const authorize = (permission) => async (req, res, next) => {
   if (!req.staff) throw unauthorized();
   if (req.staff.role === 'super_admin' && permission !== 'platform:manage' && req.hotelId != null) {
     return next();
   }
-  if (!can(req.staff.role, permission)) throw forbidden();
-  next();
+  if (can(req.staff.role, permission)) return next();
+  // Custom department role: inherit API permissions from its configured baseRole
+  if (!ROLES.includes(req.staff.role)) {
+    const settings = await getSettings(req.hotelId ?? 1);
+    const custom = (settings.custom_roles || []).find((r) => r.id === req.staff.role);
+    if (custom?.baseRole && can(custom.baseRole, permission)) return next();
+  }
+  throw forbidden();
 };
 
 /** Blocks /admin/* calls if the hotel's trial has expired or subscription is canceled. */

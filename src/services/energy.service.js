@@ -55,6 +55,7 @@ export function summarizeMeters(rows, now = Date.now()) {
   return {
     total: rows.length,
     online,
+    liveWatts: Math.round(watts),
     liveKw: round(watts / 1000),
     liveVoltage,
     liveCurrent: round(currentSum),

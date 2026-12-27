@@ -7,6 +7,7 @@ const router = Router();
 
 router.get('/vendors', authorize('procurement:read'), procurement.listVendors);
 router.post('/vendors', authorize('procurement:write'), procurement.createVendor);
+router.delete('/vendors/:id', authorize('procurement:write'), procurement.deleteVendor);
 router.get('/orders', authorize('procurement:read'), procurement.listOrders);
 router.post('/orders', authorize('procurement:write'), procurement.createOrder);
 router.get('/orders/:id', authorize('procurement:read'), procurement.getOrder);

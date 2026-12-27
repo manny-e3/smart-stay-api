@@ -10,9 +10,17 @@ export function listActiveVendors(hotelId = null) {
   return q;
 }
 
+export function findVendor(id) {
+  return db('vendors').where({ id }).first();
+}
+
 export async function createVendor(fields) {
   const [id] = await db('vendors').insert(fields);
   return id;
+}
+
+export function deactivateVendor(id) {
+  return db('vendors').where({ id }).update({ is_active: false });
 }
 
 /* ---- purchase orders ------------------------------------------------------------ */

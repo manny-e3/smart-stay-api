@@ -12,6 +12,12 @@ export async function createVendor(req, res) {
   res.status(201).json({ success: true, data: await procurementService.createVendor(req.body, req.hotelId ?? 1) });
 }
 
+/** DELETE /admin/procurement/vendors/:id */
+export async function deleteVendor(req, res) {
+  const removed = await procurementService.deleteVendor(req.params.id, req.hotelId ?? null);
+  res.json({ success: true, data: removed, message: `Vendor "${removed.companyName}" removed.` });
+}
+
 /** GET /admin/procurement/orders?status= */
 export async function listOrders(req, res) {
   res.json({ success: true, data: await procurementService.listOrders({ ...req.query, hotelId: req.hotelId ?? null }) });

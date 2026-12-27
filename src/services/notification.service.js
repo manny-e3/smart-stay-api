@@ -38,19 +38,23 @@ function mailer() {
   return transporter;
 }
 
-export async function sendEmail({ to, subject, text, html }) {
+export async function sendEmail({ to, subject, text, html, replyTo }) {
   const recipients = [].concat(to).filter(Boolean);
-  if (!recipients.length) return;
+  if (!recipients.length) return { sent: false, reason: 'No recipient email address' };
   if (env.isTest) {
-    outbox.emails.push({ to: recipients, subject, text, html });
-    return;
+    outbox.emails.push({ to: recipients, subject, text, html, replyTo });
+    return { sent: true };
   }
 
-  const mail = { from: env.mail.from, to: recipients.join(', '), subject, text, html };
+  const mail = { from: env.mail.from, to: recipients.join(', '), subject, text, html, ...(replyTo ? { replyTo } : {}) };
   try {
     await mailer().sendMail(mail);
-    if (!env.mail.host) console.log(`[mail:dev] (SMTP_HOST not set) to=${recipients.join(',')} subject="${subject}"`);
-    else console.log(`[mail] sent to=${recipients.join(',')} subject="${subject}"`);
+    if (!env.mail.host) {
+      console.log(`[mail:dev] (SMTP_HOST not set) to=${recipients.join(',')} subject="${subject}"`);
+      return { sent: false, reason: 'SMTP_HOST is not configured on the API server' };
+    }
+    console.log(`[mail] sent to=${recipients.join(',')} subject="${subject}"`);
+    return { sent: true };
   } catch (err) {
     // Gmail & other SMTP servers drop idle pooled connections: reset pool and retry once
     console.warn(`[mail] first attempt failed (${err.code || err.message}), retrying fresh connection...`);
@@ -63,8 +67,10 @@ export async function sendEmail({ to, subject, text, html }) {
     try {
       await mailer().sendMail(mail);
       console.log(`[mail] sent on retry to=${recipients.join(',')} subject="${subject}"`);
+      return { sent: true };
     } catch (retryErr) {
       console.error(`[mail] send failed (host=${env.mail.host || 'none'} port=${env.mail.port}):`, retryErr.code || '', retryErr.message);
+      return { sent: false, reason: retryErr.message || 'SMTP send failed' };
     }
   }
 }

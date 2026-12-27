@@ -56,10 +56,10 @@ async function notifyVendorOfOrder({ poId, poNumber, totalAmount, expectedDelive
     const [vendor, items, hotel] = await Promise.all([
       Procurement.findVendor(vendorId),
       Procurement.orderItems(poId),
-      db('hotels').where({ id: hotelId ?? 1 }).first('name', 'email', 'phone'),
+      db('hotels').where({ id: hotelId ?? 1 }).first('name', 'contact_email', 'contact_phone').catch(() => null),
     ]);
     const to = vendor?.email?.trim();
-    if (!to) return false;
+    if (!to) return { sent: false, reason: 'Vendor has no email address' };
 
     const hotelName = hotel?.name || 'SmartStay Hotel';
     const recipientName = vendor.contact_name || vendor.company_name || 'Vendor';
@@ -144,16 +144,17 @@ async function notifyVendorOfOrder({ poId, poNumber, totalAmount, expectedDelive
         </div>
       </div>`;
 
-    await sendEmail({
+    const result = await sendEmail({
       to,
       subject: `Purchase Order ${poNumber} from ${hotelName}`,
       text,
       html,
+      replyTo: hotel?.contact_email || undefined,
     });
-    return true;
+    return result;
   } catch (err) {
     console.error(`[procurement] failed to email vendor for ${poNumber}:`, err.message);
-    return false;
+    return { sent: false, reason: err.message };
   }
 }
 
@@ -186,7 +187,7 @@ export async function createOrder({ vendorId, expectedDeliveryDate, notes, items
     return { id: poId, poNumber, totalAmount: Number(totalAmount.toFixed(2)) };
   });
 
-  const emailSent = await notifyVendorOfOrder({
+  const emailResult = await notifyVendorOfOrder({
     poId: created.id,
     poNumber: created.poNumber,
     totalAmount: created.totalAmount,
@@ -196,7 +197,7 @@ export async function createOrder({ vendorId, expectedDeliveryDate, notes, items
     hotelId,
   });
 
-  return { ...created, emailSent };
+  return { ...created, emailSent: Boolean(emailResult?.sent), emailError: emailResult?.sent ? null : emailResult?.reason || null };
 }
 
 /** Books received goods into stock and marks the order received. receivedItems: [{ itemId, qtyReceived }] */

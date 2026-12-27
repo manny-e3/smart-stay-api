@@ -49,6 +49,8 @@ export const env = {
     user: process.env.SMTP_USER || '',
     password: process.env.SMTP_PASSWORD || '',
     from: process.env.MAIL_FROM || 'SmartStay <no-reply@smartstay.local>',
+    resendApiKey: process.env.RESEND_API_KEY || '',
+    brevoApiKey: process.env.BREVO_API_KEY || '',
   },
   vapid: {
     publicKey: process.env.VAPID_PUBLIC_KEY || '',

@@ -41,13 +41,6 @@ function mailer() {
   return transporter;
 }
 
-function parseFromHeader(fromStr) {
-  const raw = String(fromStr || 'SmartStay <no-reply@smartstay.local>').trim();
-  const match = raw.match(/^(.*)<([^>]+)>$/);
-  if (match) return { name: match[1].replace(/^["']|["']$/g, '').trim() || 'SmartStay', email: match[2].trim() };
-  return { name: 'SmartStay', email: raw };
-}
-
 async function sendViaResend({ recipients, subject, text, html, replyTo }) {
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -73,32 +66,6 @@ async function sendViaResend({ recipients, subject, text, html, replyTo }) {
   return { sent: true };
 }
 
-async function sendViaBrevo({ recipients, subject, text, html, replyTo }) {
-  const sender = parseFromHeader(env.mail.from);
-  const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-    method: 'POST',
-    headers: {
-      'api-key': env.mail.brevoApiKey,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      sender,
-      to: recipients.map((email) => ({ email })),
-      subject,
-      textContent: text || undefined,
-      htmlContent: html || undefined,
-      replyTo: replyTo ? { email: replyTo } : undefined,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => '');
-    throw new Error(`Brevo HTTP ${res.status}: ${body.slice(0, 180)}`);
-  }
-  console.log(`[mail:brevo] sent to=${recipients.join(',')} subject="${subject}"`);
-  return { sent: true };
-}
-
 export async function sendEmail({ to, subject, text, html, replyTo }) {
   const recipients = [].concat(to).filter(Boolean);
   if (!recipients.length) return { sent: false, reason: 'No recipient email address' };
@@ -107,20 +74,11 @@ export async function sendEmail({ to, subject, text, html, replyTo }) {
     return { sent: true };
   }
 
-  // Prefer HTTPS email APIs when configured (never blocked by cloud SMTP firewalls like Render free tier)
   if (env.mail.resendApiKey) {
     try {
       return await sendViaResend({ recipients, subject, text, html, replyTo });
     } catch (err) {
       console.error('[mail:resend] failed:', err.message);
-      return { sent: false, reason: err.message };
-    }
-  }
-  if (env.mail.brevoApiKey) {
-    try {
-      return await sendViaBrevo({ recipients, subject, text, html, replyTo });
-    } catch (err) {
-      console.error('[mail:brevo] failed:', err.message);
       return { sent: false, reason: err.message };
     }
   }
@@ -130,12 +88,11 @@ export async function sendEmail({ to, subject, text, html, replyTo }) {
     await mailer().sendMail(mail);
     if (!env.mail.host) {
       console.log(`[mail:dev] (SMTP_HOST not set) to=${recipients.join(',')} subject="${subject}"`);
-      return { sent: false, reason: 'Email provider not configured (set BREVO_API_KEY, RESEND_API_KEY, or SMTP_HOST)' };
+      return { sent: false, reason: 'SMTP_HOST is not configured on the API server' };
     }
     console.log(`[mail] sent to=${recipients.join(',')} subject="${subject}"`);
     return { sent: true };
   } catch (err) {
-    // Retry fresh IPv4 connection; if port 587 timed out, fall back to port 465 (SMTPS)
     const fallbackPort = Number(env.mail.port) === 587 ? 465 : null;
     console.warn(`[mail] first attempt failed (${err.code || err.message}), retrying${fallbackPort ? ` on port ${fallbackPort}` : ''}...`);
     try {
@@ -151,10 +108,7 @@ export async function sendEmail({ to, subject, text, html, replyTo }) {
     } catch (retryErr) {
       transporter = null;
       console.error(`[mail] send failed (host=${env.mail.host || 'none'} port=${fallbackPort ?? env.mail.port}):`, retryErr.code || '', retryErr.message);
-      const hint = /timeout/i.test(retryErr.message || '')
-        ? 'SMTP connection timeout (Render blocks SMTP ports on free tier — set BREVO_API_KEY or RESEND_API_KEY in Render Environment)'
-        : retryErr.message || 'SMTP send failed';
-      return { sent: false, reason: hint };
+      return { sent: false, reason: retryErr.message || 'SMTP send failed' };
     }
   }
 }
